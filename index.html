@@ -367,16 +367,29 @@ const REVIEWERS = [
 ];
 const FALLBACK_HOURS = 24;
 const issueNum = c => Number(String(c.issue_url).split("/").pop());
+// 判定コメント: 空行を除いた最初の行が「差し戻し回数: N」だけのもの（全角コロンも可）
+const isJudge = body => /^差し戻し回数\s*[:：]\s*\d+\s*$/.test((stripSig(body).split("\n").map(l => l.trim()).find(Boolean) || ""));
 function reviewOf(it, repoData) {
   if (!isPR(it) || !has(it, "ai:in-review")) return null;
   const s = parseSig(it.body);
   const author = s ? s.engine : "";
   const who = author === "claude" ? "review-codex" : author === "codex" || author === "openai" ? "review-claude" : "review-overall";
-  // ai:in-review が付いた時刻（無ければ PR の作成時刻）
-  const evs = (repoData ? repoData.events : []).filter(e => e.event === "labeled" && e.label && e.label.name === "ai:in-review" && e.issue && e.issue.number === it.number).map(e => e.created_at).sort();
-  const since = evs.length ? evs[evs.length - 1] : (it.created_at || it.updated_at);
-  // その後に判定コメント（先頭が「差し戻し回数:」）があれば判定済み
-  const judges = (repoData ? repoData.comments : []).filter(c => issueNum(c) === it.number && c.created_at >= since && /^\s*差し戻し回数/.test(stripSig(c.body))).sort((a, b) => a.created_at < b.created_at ? 1 : -1);
+  // 実データでは PR ごとに取り直した値（loadRepo の reviews）を使う。取れなかったら「不明」とし、
+  // 過去の判定で完了扱いにしたり、代行予定と決めつけたりしない
+  let since, comments;
+  if (repoData && repoData.reviews) {
+    const rd = repoData.reviews[it.number];
+    if (!rd || rd.unknown) return {who, since: null, judged: false, proxy: false, late: false, unknown: true};
+    since = rd.since; comments = rd.comments;
+  } else {
+    // サンプル表示: リポジトリ全体のイベント・コメントから探す
+    const evs = (repoData ? repoData.events : []).filter(e => e.event === "labeled" && e.label && e.label.name === "ai:in-review" && e.issue && e.issue.number === it.number).map(e => e.created_at).sort();
+    if (!evs.length) return {who, since: null, judged: false, proxy: false, late: false, unknown: true};
+    since = evs[evs.length - 1];
+    comments = (repoData ? repoData.comments : []).filter(c => issueNum(c) === it.number);
+  }
+  // その後に判定コメント（最初の行が「差し戻し回数: N」）があれば判定済み
+  const judges = comments.filter(c => c.created_at >= since && isJudge(c.body)).sort((a, b) => a.created_at < b.created_at ? 1 : -1);
   const judge = judges[0] ? parseSig(judges[0].body) : null;
   const judged = !!judges[0];
   const hours = (Date.now() - new Date(since)) / 36e5;
@@ -462,7 +475,21 @@ async function loadRepo(repo, token) {
     gh(`repos/${repo}/issues/events`, token),
     gh(`repos/${repo}/issues/comments?sort=created&direction=desc&since=${since}`, token)
   ]);
-  return {repo, open, closed: recent.filter(i => i.closed_at && i.closed_at >= since), events: events.filter(e => e.created_at >= since), comments};
+  // レビュー中の PR は、履歴用の取得範囲（直近7日・300件）に頼らず、PR ごとに
+  // 「最後に ai:in-review が付いた時刻」と「その後のコメント」を取り直す
+  const reviews = {};
+  await Promise.all(open.filter(it => isPR(it) && has(it, "ai:in-review")).map(async it => {
+    try {
+      const evs = await gh(`repos/${repo}/issues/${it.number}/events`, token);
+      const ls = evs.filter(e => e.event === "labeled" && e.label && e.label.name === "ai:in-review").map(e => e.created_at).sort();
+      // イベントは古い順。上限（300件）に達したら最新が取れていない可能性がある
+      if (!ls.length || evs.length >= 300) { reviews[it.number] = {unknown: true}; return; }
+      const at = ls[ls.length - 1];
+      const cs = await gh(`repos/${repo}/issues/${it.number}/comments?since=${at}`, token);
+      reviews[it.number] = cs.length >= 300 ? {unknown: true} : {since: at, comments: cs};
+    } catch { reviews[it.number] = {unknown: true}; }
+  }));
+  return {repo, open, closed: recent.filter(i => i.closed_at && i.closed_at >= since), events: events.filter(e => e.created_at >= since), comments, reviews};
 }
 
 // ai-team の役割カード（team/roles/*.md）の frontmatter を読む
@@ -710,7 +737,7 @@ function roomSeats(all, waits, cards) {
   });
   // レビュー担当の3席。残りの件数と、いちばん古い件を出す
   for (const r of REVIEWERS) {
-    const left = all.filter(x => x.review && x.review.who === r.id && !x.review.judged).sort((a, b) => a.review.since < b.review.since ? -1 : 1);
+    const left = all.filter(x => x.review && x.review.who === r.id && !x.review.judged).sort((a, b) => (a.review.since || "") < (b.review.since || "") ? -1 : 1);
     const item = left[0];
     seats.push({role: r.id, tool: "papers", engine: r.engine, model: "", sure: true, card: null,
       ...(item ? {state: "reading", item, say: `残り${left.length}件${left.some(x => x.review.late) ? `（代行予定${left.filter(x => x.review.late).length}）` : ""}`} : {state: "sleep"})});
@@ -745,7 +772,7 @@ function modelTag(m) {
 }
 function reviewTag(rv, withWho) {
   const who = withWho ? `<span class="tag">担当 ${esc(roleName(rv.who))}</span>` : "";
-  const st = rv.proxy ? `<span class="tag ok">Claude が代行</span>` : rv.judged ? `<span class="tag ok">判定済み</span>` : rv.late ? `<span class="tag late">Claude が代行予定</span>` : "";
+  const st = rv.proxy ? `<span class="tag ok">Claude が代行</span>` : rv.judged ? `<span class="tag ok">判定済み</span>` : rv.late ? `<span class="tag late">Claude が代行予定</span>` : rv.unknown ? `<span class="tag guess" title="記録が多すぎるか取得できず、判定の有無を確かめられません">判定の有無を確認できず</span>` : "";
   return who + st;
 }
 function itemTags(x) {
@@ -840,10 +867,10 @@ function render() {
   const engLine = card => card ? `<div class="engs">担当 <b>${esc(engineName(card.engine))}</b>${card.fallback && card.fallback !== card.engine ? ` ・ 代わり ${esc(engineName(card.fallback))}` : ""}${card.cross_review_engine ? ` ・ 相互レビュー ${esc(engineName(card.cross_review_engine))}` : ""}</div>` : `<div class="engs sub">役割カードなし</div>`;
   const coreCards = Object.values(cards).filter(c => !c.label && c.role !== "reviewer");
   const reviewCards = REVIEWERS.map(r => {
-    const xs = all.filter(x => x.review && x.review.who === r.id).sort((a, b) => a.review.since < b.review.since ? -1 : 1);
+    const xs = all.filter(x => x.review && x.review.who === r.id).sort((a, b) => (a.review.since || "") < (b.review.since || "") ? -1 : 1);
     const left = xs.filter(x => !x.review.judged).length;
     return `<div class="role"><h3>${esc(roleName(r.id))} <span class="meta">残り ${left} ・ ${esc(r.note)}</span></h3><div class="engs">担当 <b>${esc(engineName(r.engine))}</b>${r.engine === "codex" ? ` ・ ${FALLBACK_HOURS}時間判定が無ければ Claude が代行` : ""}</div><ul>${
-      xs.map(x => `<li><a href="${esc(x.it.html_url)}" target="_blank" rel="noopener"><span class="st">${esc(ago(x.review.since))}から</span>${esc(x.it.title)} <span class="meta">${esc(short(x.repo))} #${esc(x.it.number)}</span> ${reviewTag(x.review, false)}</a></li>`).join("") || `<li class="sub">レビュー待ちはありません</li>`
+      xs.map(x => `<li><a href="${esc(x.it.html_url)}" target="_blank" rel="noopener"><span class="st">${esc(x.review.since ? `${ago(x.review.since)}から` : "依頼時刻不明")}</span>${esc(x.it.title)} <span class="meta">${esc(short(x.repo))} #${esc(x.it.number)}</span> ${reviewTag(x.review, false)}</a></li>`).join("") || `<li class="sub">レビュー待ちはありません</li>`
     }</ul></div>`;
   }).join("");
   $("roles").innerHTML = [...byRole.entries()].sort((a, b) => (ROLE_ORDER.indexOf(a[0]) + 1 || 99) - (ROLE_ORDER.indexOf(b[0]) + 1 || 99) || a[0].localeCompare(b[0])).map(([role, xs]) => {
