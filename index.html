@@ -370,7 +370,8 @@ const issueNum = c => Number(String(c.issue_url).split("/").pop());
 // 判定コメント: 空行を除いた最初の行が「差し戻し回数: N」だけのもの（全角コロンも可）
 const isJudge = body => /^差し戻し回数\s*[:：]\s*\d+\s*$/.test((stripSig(body).split("\n").map(l => l.trim()).find(Boolean) || ""));
 function reviewOf(it, repoData) {
-  if (!isPR(it) || !has(it, "ai:in-review")) return null;
+  // 閉じた PR に残った ai:in-review は無視する（マージ後のラベルは外さない決まりのため。ai-team rules.md 4.1）
+  if (!isPR(it) || it.state === "closed" || !has(it, "ai:in-review")) return null;
   const s = parseSig(it.body);
   const author = s ? s.engine : "";
   const who = author === "claude" ? "review-codex" : author === "codex" || author === "openai" ? "review-claude" : "review-overall";
@@ -534,15 +535,18 @@ function parseSig(body) {
 }
 const stripSig = s => String(s || "").replace(/<!--[\s\S]*?-->/g, "");
 
-// 件ごとの担当モデル。署名があればそれ、無ければ役割カードから推定する
+// 件ごとの担当モデル（作った・作業しているAI）。署名があればそれ、無ければ役割カードから推定する
+// レビュー役の署名（判定コメントなど）は作者ではないので使わない。レビュー担当は reviewTag で別に出す
 function modelOf(it, repoData, cards) {
   const num = it.number;
   const cs = (repoData ? repoData.comments : []).filter(c => Number(c.issue_url.split("/").pop()) === num);
   cs.sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
-  for (const c of cs) { const s = parseSig(c.body); if (s) return {...s, sure: true}; }
+  for (const c of cs) { const s = parseSig(c.body); if (s && s.role !== "reviewer") return {...s, sure: true}; }
   const s = parseSig(it.body);
-  if (s && (s.role !== "pm" || ["request", "proposal"].includes(columnOf(it)))) return {...s, sure: true};
-  const col = columnOf(it);
+  // 閉じたPRに残った ai:in-review では、レビュー役と推定しない。要望・提案の扱いはそのまま
+  const col0 = columnOf(it);
+  const col = it.state === "closed" && col0 === "review" ? "done" : col0;
+  if (s && (s.role !== "pm" || ["request", "proposal"].includes(col))) return {...s, sure: true};
   const role = col === "review" ? "reviewer" : col === "request" || col === "proposal" ? "pm" : (rolesOf(it)[0] || "developer");
   const card = cards[role];
   return card ? {role, engine: card.engine, sure: false} : null;
