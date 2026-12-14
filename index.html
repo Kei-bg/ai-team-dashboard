@@ -1,0 +1,549 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AIチーム ダッシュボード</title>
+<meta name="description" content="GitHub のラベルから AI チームの状態（判断待ち・かんばん・役割ごとの作業・履歴）を表示する読み取り専用ダッシュボード">
+<style>
+:root{color-scheme:light dark;
+  --bg:light-dark(#ffffff,#0f1217);--panel:light-dark(#f4f5f7,#171b22);--line:light-dark(#dcdfe4,#2a303a);
+  --ink:light-dark(#10131a,#e8eaee);--sub:light-dark(#5a606b,#9aa1ad);
+  --red:light-dark(#c1121f,#ff6b74);--redbg:light-dark(#fbe9ea,#3a1418);
+  --blue:light-dark(#0b4f8a,#7fb6ea);--bluebg:light-dark(#e6eef6,#142436);
+  --green:light-dark(#1f7a3a,#6fd08f);--amber:light-dark(#8a5a00,#f0b64a)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 system-ui,-apple-system,"Hiragino Sans","Noto Sans JP","Yu Gothic UI",sans-serif;overflow-x:clip}
+a{color:inherit}
+header{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;padding:16px clamp(16px,3vw,32px);border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--bg);z-index:5}
+h1{font-size:clamp(20px,3vw,26px);margin:0;line-height:1.2}
+.meta{color:var(--sub);font-size:13px}
+.tools{display:flex;gap:8px;align-items:center}
+button{font:inherit;font-size:15px;min-height:44px;padding:0 16px;border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer}
+button.primary{background:var(--blue);border-color:var(--blue);color:#fff}
+button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+main{max-width:1400px;margin:0 auto;padding:16px clamp(16px,3vw,32px) 48px}
+.banner{padding:12px 16px;border-radius:8px;background:var(--bluebg);margin-bottom:16px;font-size:14px}
+.banner.err{background:var(--redbg);color:var(--red)}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:12px;margin-bottom:24px}
+.stat{padding:12px 16px;border-radius:10px;background:var(--panel)}
+.stat b{display:block;font-size:32px;line-height:1.1}
+.stat span{font-size:13px;color:var(--sub)}
+.stat.hot{background:var(--redbg)}.stat.hot b{color:var(--red)}
+h2{font-size:20px;margin:32px 0 12px;display:flex;flex-wrap:wrap;gap:0 10px;align-items:baseline}
+h2 small{font-size:13px;color:var(--sub);font-weight:400;flex:1 1 220px}
+.wait{display:grid;gap:8px}
+.witem{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px;align-items:start;padding:12px 16px;border-radius:10px;border:1px solid var(--line);border-left:6px solid var(--red);text-decoration:none}
+.witem:hover,.card:hover{background:var(--panel)}
+.why{grid-row:span 2;font-size:13px;font-weight:700;color:var(--red);white-space:nowrap;padding-top:2px}
+.witem.soft{border-left-color:var(--amber)}.witem.soft .why{color:var(--amber)}
+.ttl{font-weight:600;overflow-wrap:anywhere}
+.sub{font-size:13px;color:var(--sub);overflow-wrap:anywhere}
+.empty{color:var(--sub);font-size:14px;padding:8px 0}
+.board{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(220px,1fr);align-items:start;gap:12px;overflow-x:auto;scroll-snap-type:x mandatory;padding-bottom:8px}
+.col{scroll-snap-align:start;background:var(--panel);border-radius:10px;padding:10px;display:flex;flex-direction:column;gap:8px}
+.col h3{font-size:14px;margin:2px 4px 4px;display:flex;justify-content:space-between}
+.col h3 span{color:var(--sub);font-weight:400}
+.col.alert h3{color:var(--red)}
+.card{display:block;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px 10px;text-decoration:none}
+.card .ttl{font-size:14px}
+.tags{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}
+.tag{font-size:12px;padding:1px 6px;border-radius:4px;background:var(--bluebg);color:var(--blue);white-space:nowrap}
+.tag.pr{background:transparent;border:1px solid var(--line);color:var(--sub)}
+.tag.ok{background:transparent;border:1px solid var(--green);color:var(--green)}
+.roles{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:12px}
+.role{border:1px solid var(--line);border-radius:10px;padding:12px 16px}
+.role h3{margin:0 0 8px;font-size:16px}
+.role ul{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.role li a{text-decoration:none}
+.st{font-size:12px;color:var(--blue);margin-right:6px;white-space:nowrap}
+.tl{list-style:none;margin:0;padding:0;border-left:2px solid var(--line);margin-left:6px}
+.tl li{position:relative;padding:0 0 14px 18px}
+.tl li::before{content:"";position:absolute;left:-7px;top:7px;width:12px;height:12px;border-radius:50%;background:var(--bg);border:2px solid var(--blue)}
+.tl li.k::before{border-color:var(--red);background:var(--red)}
+.tl .when{font-size:12px;color:var(--sub)}
+.tl .who{font-size:12px;font-weight:700;margin-right:6px}
+.tl a{text-decoration:none}
+.more{margin:4px 0 0 18px}
+.tl .body{font-size:13px;color:var(--sub);overflow-wrap:anywhere}
+dialog{border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--ink);width:min(560px,calc(100vw - 24px));padding:20px}
+dialog::backdrop{background:rgb(0 0 0/.4)}
+dialog h2{margin-top:0}
+label{display:block;font-weight:600;margin:12px 0 4px}
+input,textarea{width:100%;font:inherit;font-size:16px;padding:10px;border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--ink)}
+.help{font-size:13px;color:var(--sub);margin:4px 0}
+.row{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;margin-top:16px}
+@media (max-width:600px){.why{grid-row:auto}.witem{grid-template-columns:minmax(0,1fr)}.board{grid-auto-columns:85%}}
+@media (prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}
+/* ---------- AIチームの部屋 ---------- */
+.room{margin:0 0 24px;border-radius:12px;overflow:hidden;background:var(--wall);padding:12px 8px 8px}
+:root{--wall:light-dark(#e9eef5,#1a2230);--floor:light-dark(#c9b79c,#3a3226);--skin:#f2c9a0;--deskc:light-dark(#8a6a48,#6b5238)}
+.seats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}
+.seat{display:flex;flex-direction:column;align-items:center;text-decoration:none;color:var(--ink);border-radius:10px;padding:4px;min-height:44px}
+.seat:hover{background:rgb(255 255 255/.25)}
+.bubble{background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:4px 8px;font-size:12px;line-height:1.4;max-width:100%;height:calc(2.8em + 10px);display:flex;align-items:center;justify-content:center;text-align:center}
+.bubble span{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+.seat svg{width:100%;max-width:170px;height:auto;display:block;overflow:visible}
+.who2{font-size:13px;font-weight:700;margin-top:4px}
+.who2 small{font-weight:400;color:var(--sub);margin-left:4px}
+.c .eye-c,.c .zzz,.c .arm-up,.c .paper,.c .pen{display:none}
+.c .arm,.c .head,.c .arm-up,.c .zzz,.c .pen,.c .paper{transform-box:fill-box}
+.c .arm{transform-origin:50% 0}
+.c.typing .arm-l{animation:type .35s ease-in-out infinite}
+.c.typing .arm-r{animation:type .35s ease-in-out infinite .17s}
+@keyframes type{50%{transform:translateY(-3px)}}
+.c.reading .paper,.c.writing .paper{display:inline}
+.c.reading .head{transform-origin:50% 100%;animation:read 3s ease-in-out infinite}
+@keyframes read{0%,100%{transform:rotate(-4deg)}50%{transform:rotate(5deg)}}
+.c.writing .pen{display:inline;animation:write 1.1s ease-in-out infinite}
+.c.writing .arm-r{animation:write 1.1s ease-in-out infinite}
+@keyframes write{25%{transform:translate(4px,-1px)}50%{transform:translate(8px,0)}75%{transform:translate(3px,1px)}}
+.c.scratch .arm-r{display:none}
+.c.scratch .arm-up{display:inline;transform-origin:0 100%;animation:scratch .4s ease-in-out infinite}
+@keyframes scratch{50%{transform:rotate(-12deg)}}
+.c.scratch .head{transform-origin:50% 100%;animation:read 1.6s ease-in-out infinite}
+.c.sleep .eye-o{display:none}.c.sleep .eye-c{display:inline}
+.c.sleep .head{transform-origin:50% 100%;animation:nod 3s ease-in-out infinite}
+@keyframes nod{0%,100%{transform:rotate(0)}50%{transform:rotate(14deg) translateY(2px)}}
+.c.sleep .zzz{display:inline;animation:zzz 3s linear infinite}
+@keyframes zzz{0%{opacity:0;transform:translate(0,0)}30%{opacity:1}100%{opacity:0;transform:translate(10px,-18px)}}
+.c .screen{fill:light-dark(#cfe3f7,#1e3550)}
+.c.typing .screen{animation:screen 1.2s steps(2) infinite}
+@keyframes screen{50%{fill:light-dark(#e3f0fb,#2a4a6e)}}
+.kei .glow{display:none}
+.kei.alarm .glow{display:inline;animation:glow 1s ease-in-out infinite}
+@keyframes glow{50%{opacity:.25}}
+@media (max-width:600px){.seats{grid-template-columns:repeat(2,minmax(0,1fr))}.seat svg{max-width:140px}}
+@media (prefers-reduced-motion:reduce){.room *{animation:none!important}}
+
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>AIチーム ダッシュボード</h1>
+    <div class="meta" id="meta">読み込み中…</div>
+  </div>
+  <div class="tools">
+    <button id="reload" type="button">更新</button>
+    <button id="openSettings" type="button">設定</button>
+  </div>
+</header>
+<main>
+  <div id="banner"></div>
+  <section class="room" id="room" aria-label="AIチームの部屋"></section>
+  <div class="stats" id="stats"></div>
+
+  <h2>Kei さんの判断待ち <small>上から順に見てください</small></h2>
+  <div class="wait" id="wait"></div>
+
+  <h2>かんばん <small>状態ラベルごと（team/rules.md のラベル定義）</small></h2>
+  <div class="board" id="board"></div>
+
+  <h2>役割ごとの担当 <small>role:* ラベルで集計</small></h2>
+  <div class="roles" id="roles"></div>
+
+  <h2>履歴 <small>直近7日。AIの操作はすべて Kei 名義のため「誰が」は推定です</small></h2>
+  <ul class="tl" id="history"></ul>
+  <button type="button" class="more" id="more" hidden>もっと見る</button>
+</main>
+
+<dialog id="settings">
+  <form id="settingsForm" method="dialog">
+    <h2>設定</h2>
+    <label for="token">GitHub トークン（読み取り専用）</label>
+    <input id="token" type="password" autocomplete="off" placeholder="github_pat_…">
+    <p class="help">Fine-grained トークンで、対象リポジトリに Issues・Pull requests・Metadata の Read-only 権限だけを付けてください。トークンはこの端末のブラウザにだけ保存され、GitHub 以外には送られません。</p>
+    <label for="repos">対象リポジトリ（1行に1つ）</label>
+    <textarea id="repos" rows="4" placeholder="owner/name"></textarea>
+    <div class="row">
+      <button type="button" id="clearToken">トークンを消す</button>
+      <button type="button" id="cancel">閉じる</button>
+      <button type="submit" class="primary">保存して読み込む</button>
+    </div>
+  </form>
+</dialog>
+
+<script>
+{
+const DEFAULT_REPOS = ["Kei-bg/ai-team", "Kei-bg/hex-game"];
+const DAYS = 7;
+const AUTO_REFRESH_MS = 5 * 60 * 1000;
+const K_TOKEN = "aiteam-dash-token", K_REPOS = "aiteam-dash-repos";
+
+// かんばんの列。上から順に判定し、最初に当てはまった列に置く（team/rules.md 2. ラベル）
+const COLUMNS = [
+  {id: "human", name: "人の判断待ち", label: "needs:human", alert: true},
+  {id: "merge", name: "マージ待ち", label: "ai:awaiting-human", alert: true},
+  {id: "changes", name: "差し戻し", label: "ai:changes-requested"},
+  {id: "review", name: "レビュー中", label: "ai:in-review"},
+  {id: "progress", name: "作業中", label: "ai:in-progress"},
+  {id: "ready", name: "着手待ち", label: "ai:ready"},
+  {id: "proposal", name: "提案", label: "proposal"},
+  {id: "request", name: "要望（すり合わせ）", label: "request"},
+  {id: "other", name: "ラベルなし", label: null},
+  {id: "done", name: "完了（7日）", label: null}
+];
+
+const store = {
+  get(k) { try { return localStorage.getItem(k); } catch { return null; } },
+  set(k, v) { try { localStorage.setItem(k, v); } catch {} },
+  del(k) { try { localStorage.removeItem(k); } catch {} }
+};
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c]));
+const repos = () => {
+  const r = (store.get(K_REPOS) || "").split(/\s+/).map(s => s.trim()).filter(s => /^[\w.-]+\/[\w.-]+$/.test(s));
+  return r.length ? r : DEFAULT_REPOS;
+};
+const short = r => r.split("/")[1];
+const names = it => it.labels.map(l => typeof l === "string" ? l : l.name);
+const has = (it, n) => names(it).includes(n);
+const isPR = it => !!it.pull_request;
+const ago = iso => {
+  const m = Math.round((Date.now() - new Date(iso)) / 60000);
+  if (m < 1) return "たった今";
+  if (m < 60) return m + "分前";
+  const h = Math.round(m / 60);
+  if (h < 24) return h + "時間前";
+  return Math.round(h / 24) + "日前";
+};
+const fmt = iso => {
+  const d = new Date(iso);
+  return `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+};
+
+// ---------- GitHub API ----------
+async function gh(path, token) {
+  const out = [];
+  for (let page = 1; page <= 3; page++) {
+    const sep = path.includes("?") ? "&" : "?";
+    const res = await fetch(`https://api.github.com/${path}${sep}per_page=100&page=${page}`, {
+      headers: {Accept: "application/vnd.github+json", Authorization: `Bearer ${token}`, "X-GitHub-Api-Version": "2022-11-28"}
+    });
+    if (!res.ok) {
+      const msg = res.status === 401 ? "トークンが無効です" : res.status === 404 ? "リポジトリが見つからないか、トークンに権限がありません" : res.status === 403 ? "権限不足か、API の回数制限です" : `エラー ${res.status}`;
+      throw new Error(msg);
+    }
+    const data = await res.json();
+    out.push(...data);
+    if (data.length < 100) break;
+  }
+  return out;
+}
+
+async function loadRepo(repo, token) {
+  const since = new Date(Date.now() - DAYS * 864e5).toISOString();
+  const [open, recent, events, comments] = await Promise.all([
+    gh(`repos/${repo}/issues?state=open&sort=updated`, token),
+    gh(`repos/${repo}/issues?state=closed&sort=updated&since=${since}`, token),
+    gh(`repos/${repo}/issues/events`, token),
+    gh(`repos/${repo}/issues/comments?sort=created&direction=desc&since=${since}`, token)
+  ]);
+  return {repo, open, closed: recent.filter(i => i.closed_at && i.closed_at >= since), events: events.filter(e => e.created_at >= since), comments};
+}
+
+// ---------- 整理 ----------
+function columnOf(it) {
+  for (const c of COLUMNS) if (c.label && has(it, c.label)) return c.id;
+  return "other";
+}
+
+function waitReason(it) {
+  if (has(it, "needs:human")) return {why: "AIが停止中", soft: false};
+  if (has(it, "ai:awaiting-human")) return {why: "マージ判断", soft: false};
+  if (has(it, "proposal") && !has(it, "proposal:accepted")) return {why: "提案の採否", soft: false};
+  if (has(it, "request") && !has(it, "request:agreed")) return {why: "すり合わせ中", soft: true};
+  return null;
+}
+
+// 全員が Kei 名義なので、ラベルと本文から「誰の操作か」を推定する
+function guessWho(kind, x) {
+  if (kind === "label") {
+    const l = x;
+    if (l === "request:agreed" || l === "proposal:accepted") return "Kei";
+    if (l === "ai:in-progress" || l === "ai:in-review") return "開発AI";
+    if (l === "ai:changes-requested" || l === "ai:awaiting-human") return "レビューAI";
+    if (l === "ai:ready" || l === "proposal" || l.startsWith("role:")) return "PM";
+    return "";
+  }
+  if (kind === "comment") {
+    if (/差し戻し回数/.test(x)) return "レビューAI";
+    if (/Generated by \[Claude Code\]|🤖 Generated with/.test(x)) return "AI";
+    return "Kei?";
+  }
+  if (kind === "merged") return "Kei";
+  return "";
+}
+
+function buildHistory(r) {
+  const titles = new Map();
+  for (const i of [...r.open, ...r.closed]) titles.set(i.number, i);
+  const rows = [];
+  for (const e of r.events) {
+    const it = e.issue || {};
+    const ref = {repo: r.repo, num: it.number, title: it.title, url: it.html_url, pr: !!it.pull_request};
+    if (e.event === "labeled") rows.push({...ref, at: e.created_at, who: guessWho("label", e.label.name), what: `ラベル「${e.label.name}」を付けた`, key: ["needs:human", "ai:awaiting-human"].includes(e.label.name)});
+    else if (e.event === "unlabeled") rows.push({...ref, at: e.created_at, who: "", what: `ラベル「${e.label.name}」を外した`});
+    else if (e.event === "merged") rows.push({...ref, at: e.created_at, who: "Kei", what: "マージした", key: true});
+    else if (e.event === "closed") rows.push({...ref, at: e.created_at, who: "", what: "閉じた"});
+    else if (e.event === "reopened") rows.push({...ref, at: e.created_at, who: "", what: "開き直した"});
+  }
+  for (const c of r.comments) {
+    const num = Number(c.issue_url.split("/").pop());
+    const it = titles.get(num);
+    rows.push({repo: r.repo, num, title: it ? it.title : "", url: c.html_url, pr: it ? isPR(it) : false, at: c.created_at, who: guessWho("comment", c.body || ""), what: "コメントした", body: (c.body || "").replace(/\s+/g, " ").slice(0, 120)});
+  }
+  return rows;
+}
+
+
+// ---------- AIチームの部屋（キャラクター） ----------
+// 絵はここ（ART）にまとめてある。デザイン担当AIが差し替えるときは ART だけを書き換える。
+// 状態クラス: typing（打鍵）/ reading（読む）/ writing（書く）/ scratch（頭をかく）/ sleep（居眠り）
+const ART = {
+  colors: {kei: "#3d4451", pm: "#0b4f8a", developer: "#1f7a3a", reviewer: "#b4690e", other: "#6b4fa0"},
+  hair: {kei: "#14110f", pm: "#2b2118", developer: "#4a2f1b", reviewer: "#1c1c1c", other: "#5a3a22"},
+  // 役割のキャラクター（viewBox 0 0 160 130）。机・椅子・体・頭・腕を描く
+  character(role, tool, extra = "") {
+    const c = ART.colors[role] || ART.colors.other, h = ART.hair[role] || ART.hair.other;
+    const laptop = `<rect x="58" y="70" width="44" height="28" rx="3" fill="#2d333b"/><rect class="screen" x="61" y="73" width="38" height="22" rx="2"/><rect x="52" y="97" width="56" height="4" rx="2" fill="#57606a"/>`;
+    const papers = `<rect x="50" y="94" width="34" height="6" fill="#fff" stroke="#c8ccd2"/><rect x="88" y="92" width="22" height="8" fill="#fff" stroke="#c8ccd2"/>`;
+    return `<svg viewBox="0 0 160 130" role="img" aria-hidden="true">
+      <rect x="-12" y="106" width="184" height="24" fill="var(--floor)"/>
+      <rect x="62" y="44" width="36" height="58" rx="8" fill="#555c66"/>
+      <g class="body"><rect x="58" y="54" width="44" height="40" rx="12" fill="${c}"/></g>
+      <g class="head">
+        <circle cx="80" cy="40" r="17" fill="var(--skin)"/>
+        <path d="M63 38 Q64 20 80 21 Q97 20 97 38 Q92 28 80 29 Q68 28 63 38Z" fill="${h}"/>
+        <g class="eye-o" fill="#222"><circle cx="74" cy="42" r="2"/><circle cx="86" cy="42" r="2"/></g>
+        <g class="eye-c" stroke="#222" stroke-width="1.6" stroke-linecap="round"><path d="M71 43h6M83 43h6"/></g>
+        <path d="M76 49 Q80 51 84 49" stroke="#a0522d" stroke-width="1.4" fill="none" stroke-linecap="round"/>
+      </g>
+      <text class="zzz" x="100" y="22" font-size="14" font-weight="700" fill="var(--blue)">Z<tspan font-size="10" dy="-6">z</tspan></text>
+      <rect class="arm arm-l" x="56" y="62" width="9" height="34" rx="4.5" fill="${c}"/>
+      <rect class="arm arm-r" x="95" y="62" width="9" height="34" rx="4.5" fill="${c}"/>
+      <rect class="arm-up" x="95" y="34" width="9" height="30" rx="4.5" fill="${c}"/>
+      <rect x="20" y="100" width="120" height="8" rx="2" fill="var(--deskc)"/>
+      <rect x="28" y="108" width="6" height="20" fill="var(--deskc)"/><rect x="126" y="108" width="6" height="20" fill="var(--deskc)"/>
+      ${tool === "laptop" ? laptop : tool === "papers" ? papers : extra}
+      <rect class="paper" x="66" y="70" width="30" height="24" fill="#fff" stroke="#c8ccd2"/>
+      <rect class="pen" x="98" y="84" width="3" height="14" rx="1" fill="#222" transform="rotate(25 99 91)"/>
+    </svg>`;
+  },
+  // Kei さんの机。stack は判断待ちの件数、alarm は needs:human があるとき
+  kei(stack, alarm) {
+    const n = Math.min(stack, 8);
+    const pile = Array.from({length: n}, (_, i) => `<rect x="${28 + (i % 2) * 2}" y="${95 - i * 5}" width="40" height="5" fill="#fff" stroke="#c8ccd2"/>`).join("");
+    const badge = `<g class="glow"><circle cx="48" cy="${82 - n * 5}" r="9" fill="var(--red)"/><text x="48" y="${87 - n * 5}" text-anchor="middle" font-size="14" font-weight="700" fill="#fff">!</text></g>`;
+    const cup = `<rect x="104" y="90" width="12" height="10" rx="2" fill="#fff" stroke="#c8ccd2"/><path d="M116 93h3v4h-3" stroke="#c8ccd2" fill="none"/>`;
+    return ART.character("kei", "none", pile + badge + cup);
+  }
+};
+
+const firstOf = (xs, pred) => xs.find(pred);
+function roomSeats(all, waits) {
+  const roleOf = it => names(it).filter(n => n.startsWith("role:")).map(n => n.slice(5));
+  const devItems = all.filter(x => { const r = roleOf(x.it); return !r.length || r.includes("developer"); });
+  const workerState = xs => {
+    const a = firstOf(xs, x => has(x.it, "ai:in-progress"));
+    if (a) return {state: "typing", item: a, say: "作業中"};
+    const b = firstOf(xs, x => has(x.it, "ai:changes-requested"));
+    if (b) return {state: "scratch", item: b, say: "直し中"};
+    return {state: "sleep"};
+  };
+  const seats = [];
+  // PM: すり合わせ中の要望、合意済み要望・採用済み提案の分解待ち
+  const pmItem = firstOf(all, x => has(x.it, "request") || has(x.it, "proposal:accepted"));
+  seats.push({role: "pm", name: "PM", tool: "papers", ...(pmItem ? {state: "writing", item: pmItem, say: "整理中"} : {state: "sleep"})});
+  seats.push({role: "developer", name: "開発", tool: "laptop", ...workerState(devItems)});
+  const rv = firstOf(all, x => has(x.it, "ai:in-review"));
+  seats.push({role: "reviewer", name: "レビュー", tool: "papers", ...(rv ? {state: "reading", item: rv, say: "確認中"} : {state: "sleep"})});
+  // developer 以外の role:* が付いた件があれば、その役割のキャラクターを足す
+  const extra = [...new Set(all.flatMap(x => roleOf(x.it)))].filter(r => r !== "developer").sort();
+  for (const r of extra) seats.push({role: r, name: r, tool: "laptop", ...workerState(all.filter(x => roleOf(x.it).includes(r)))});
+  const hot = waits.filter(x => !x.w.soft);
+  seats.push({kei: true, name: "Kei さん", stack: hot.length, alarm: hot.some(x => has(x.it, "needs:human")), item: hot[0]});
+  return seats;
+}
+
+function renderRoom(all, waits) {
+  const label = {typing: "作業中", scratch: "差し戻しを直し中", reading: "レビュー中", writing: "要望を整理中", sleep: "待機中"};
+  $("room").innerHTML = `<div class="seats">${roomSeats(all, waits).map(s => {
+    const it = s.item && s.item.it;
+    const href = it ? esc(it.html_url) : "";
+    const tag = it ? `a href="${href}" target="_blank" rel="noopener"` : "div";
+    const end = it ? "a" : "div";
+    if (s.kei) {
+      const say = s.stack ? `判断待ち ${s.stack}件${s.alarm ? "（AIが停止中あり）" : ""}` : "判断待ちなし";
+      return `<${tag} class="seat c kei ${s.stack ? "reading" : "idle"}${s.alarm ? " alarm" : ""}" title="${esc(it ? it.title : say)}"><span class="bubble"><span>${esc(say)}</span></span>${ART.kei(s.stack, s.alarm)}<span class="who2">${esc(s.name)}</span></${end}>`;
+    }
+    const say = it ? `${s.say}: ${it.title}` : "Zzz…";
+    return `<${tag} class="seat c ${s.state}" title="${esc(it ? it.title : label.sleep)}"><span class="bubble"><span>${esc(say)}</span></span>${ART.character(s.role, s.tool)}<span class="who2">${esc(s.name)}<small>${esc(label[s.state])}</small></span></${end}>`;
+  }).join("")}</div>`;
+}
+
+// ---------- 描画 ----------
+function itemTags(it, repo) {
+  const t = [`<span class="tag pr">${esc(short(repo))} ${isPR(it) ? "PR" : "Issue"} #${esc(it.number)}</span>`];
+  for (const n of names(it)) {
+    if (n.startsWith("role:")) t.push(`<span class="tag">${esc(n.slice(5))}</span>`);
+    if (n === "proposal:accepted" || n === "request:agreed") t.push(`<span class="tag ok">${n === "request:agreed" ? "合意済み" : "採用済み"}</span>`);
+  }
+  return `<div class="tags">${t.join("")}</div>`;
+}
+
+function render(data, {demo = false} = {}) {
+  const all = data.flatMap(r => r.open.map(it => ({it, repo: r.repo})));
+  const done = data.flatMap(r => r.closed.map(it => ({it, repo: r.repo})));
+
+  // 判断待ち
+  const waits = all.map(x => ({...x, w: waitReason(x.it)})).filter(x => x.w);
+  const order = ["AIが停止中", "マージ判断", "提案の採否", "すり合わせ中"];
+  waits.sort((a, b) => order.indexOf(a.w.why) - order.indexOf(b.w.why) || new Date(a.it.updated_at) - new Date(b.it.updated_at));
+  $("wait").innerHTML = waits.length ? waits.map(({it, repo, w}) =>
+    `<a class="witem${w.soft ? " soft" : ""}" href="${esc(it.html_url)}" target="_blank" rel="noopener">
+      <span class="why">${esc(w.why)}</span>
+      <span class="ttl">${esc(it.title)}</span>
+      <span class="sub">${esc(short(repo))} ${isPR(it) ? "PR" : "Issue"} #${esc(it.number)} ・ 更新 ${esc(ago(it.updated_at))}</span>
+    </a>`).join("") : `<p class="empty">判断待ちはありません。</p>`;
+
+  // かんばん
+  const cols = Object.fromEntries(COLUMNS.map(c => [c.id, []]));
+  for (const x of all) cols[columnOf(x.it)].push(x);
+  cols.done = done;
+  $("board").innerHTML = COLUMNS.filter(c => c.id !== "other" || cols.other.length).map(c =>
+    `<section class="col${c.alert && cols[c.id].length ? " alert" : ""}">
+      <h3>${esc(c.name)} <span>${cols[c.id].length}</span></h3>
+      ${cols[c.id].map(({it, repo}) => `<a class="card" href="${esc(it.html_url)}" target="_blank" rel="noopener"><div class="ttl">${esc(it.title)}</div>${itemTags(it, repo)}</a>`).join("") || `<p class="empty">なし</p>`}
+    </section>`).join("");
+
+  // 役割ごと
+  const byRole = new Map();
+  for (const x of all) {
+    const rs = names(x.it).filter(n => n.startsWith("role:"));
+    for (const r of rs.length ? rs : ["(未割り当て)"]) {
+      if (!byRole.has(r)) byRole.set(r, []);
+      byRole.get(r).push(x);
+    }
+  }
+  const colName = id => COLUMNS.find(c => c.id === id).name;
+  const busy = x => ["progress", "review", "changes"].includes(columnOf(x.it));
+  $("roles").innerHTML = [...byRole.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([role, xs]) => {
+    xs.sort((a, b) => busy(b) - busy(a));
+    const n = xs.filter(busy).length;
+    return `<div class="role"><h3>${esc(role.replace(/^role:/, ""))} <span class="meta">作業中 ${n} ・ 担当 ${xs.length}</span></h3><ul>${
+      xs.map(({it, repo}) => `<li><a href="${esc(it.html_url)}" target="_blank" rel="noopener"><span class="st">${esc(colName(columnOf(it)))}</span>${esc(it.title)} <span class="meta">${esc(short(repo))} #${esc(it.number)}</span></a></li>`).join("")
+    }</ul></div>`;
+  }).join("") || `<p class="empty">担当中の件はありません。</p>`;
+
+  // 履歴
+  const histAll = data.flatMap(buildHistory).sort((a, b) => new Date(b.at) - new Date(a.at));
+  const hist = histAll.slice(0, histLimit);
+  $("more").hidden = histAll.length <= histLimit;
+  lastData = data; lastDemo = demo;
+  $("history").innerHTML = hist.map(h =>
+    `<li class="${h.key ? "k" : ""}"><div class="when">${esc(fmt(h.at))}（${esc(ago(h.at))}）</div>
+      <div>${h.who ? `<span class="who">${esc(h.who)}</span>` : ""}<a href="${esc(h.url)}" target="_blank" rel="noopener">${esc(short(h.repo))} #${esc(h.num)} ${esc(h.title)}</a> を${esc(h.what)}</div>
+      ${h.body ? `<div class="body">${esc(h.body)}</div>` : ""}</li>`).join("") || `<li>直近${DAYS}日の動きはありません。</li>`;
+
+  renderRoom(all, waits);
+
+  // 数字
+  const nHot = waits.filter(x => !x.w.soft).length;
+  const nBusy = all.filter(busy).length;
+  $("stats").innerHTML = [
+    {n: nHot, t: "Kei さんの判断待ち", hot: nHot > 0},
+    {n: nBusy, t: "AIが作業・レビュー中"},
+    {n: cols.ready.length, t: "着手待ち"},
+    {n: done.length, t: `完了（${DAYS}日）`}
+  ].map(s => `<div class="stat${s.hot ? " hot" : ""}"><b>${esc(s.n)}</b><span>${esc(s.t)}</span></div>`).join("");
+
+  $("meta").textContent = `${demo ? "サンプル表示" : data.map(r => short(r.repo)).join("・")} ・ ${fmt(new Date().toISOString())} 更新`;
+}
+
+// ---------- サンプル（トークン未設定のとき） ----------
+function demoData() {
+  const t = h => new Date(Date.now() - h * 36e5).toISOString();
+  const L = (...n) => n.map(name => ({name}));
+  const I = (num, title, labels, h, pr = false) => ({number: num, title, labels: L(...labels), updated_at: t(h), created_at: t(h + 5), html_url: "#", pull_request: pr ? {} : undefined});
+  const a = {repo: "Kei-bg/ai-team",
+    open: [
+      I(12, "役割を定期タスクとして登録する手順を書く", ["ai:awaiting-human", "role:developer"], 3, true),
+      I(10, "週次要約の出し先を決める", ["proposal"], 20),
+      I(9, "AIチームの状態を見るダッシュボードを作る", ["ai:in-review", "role:developer"], 1, true),
+      I(13, "動画担当の役割カードを追加したい", ["request"], 6)
+    ],
+    closed: [{...I(8, "AIチームの動きをGUIで見たい", ["request", "request:agreed"], 2), closed_at: t(2)}],
+    events: [
+      {event: "labeled", label: {name: "ai:in-review"}, created_at: t(1), issue: {number: 9, title: "AIチームの状態を見るダッシュボードを作る", html_url: "#", pull_request: {}}},
+      {event: "labeled", label: {name: "ai:awaiting-human"}, created_at: t(3), issue: {number: 12, title: "役割を定期タスクとして登録する手順を書く", html_url: "#", pull_request: {}}},
+      {event: "labeled", label: {name: "request:agreed"}, created_at: t(2), issue: {number: 8, title: "AIチームの動きをGUIで見たい", html_url: "#"}}
+    ],
+    comments: [{issue_url: ".../issues/12", html_url: "#", created_at: t(3.1), body: "差し戻し回数: 1\n判定: 合格。受け入れ条件をすべて満たしています。"}]
+  };
+  const h = {repo: "Kei-bg/hex-game",
+    open: [
+      I(21, "盤面の当たり判定がずれる", ["needs:human", "role:developer"], 30),
+      I(22, "タイトル画面を作る", ["ai:in-progress", "role:developer"], 2),
+      I(23, "スコア表示を追加する", ["ai:ready", "role:developer"], 8),
+      I(24, "効果音を入れる", ["ai:changes-requested", "role:developer"], 4, true),
+      I(25, "紹介動画の台本を作る", ["ai:changes-requested", "role:video"], 5, true),
+      I(26, "ストア掲載文を書く", ["ai:ready", "role:marketing"], 9)
+    ],
+    closed: [{...I(19, "Android ビルドの設定", ["ai:awaiting-human"], 40, true), closed_at: t(40)}],
+    events: [
+      {event: "merged", created_at: t(40), issue: {number: 19, title: "Android ビルドの設定", html_url: "#", pull_request: {}}},
+      {event: "labeled", label: {name: "needs:human"}, created_at: t(30), issue: {number: 21, title: "盤面の当たり判定がずれる", html_url: "#"}},
+      {event: "labeled", label: {name: "ai:in-progress"}, created_at: t(2), issue: {number: 22, title: "タイトル画面を作る", html_url: "#"}},
+      {event: "labeled", label: {name: "ai:changes-requested"}, created_at: t(4), issue: {number: 24, title: "効果音を入れる", html_url: "#", pull_request: {}}}
+    ],
+    comments: []
+  };
+  return [a, h];
+}
+
+// ---------- 起動 ----------
+let busyLoading = false, histLimit = 30, lastData = null, lastDemo = false;
+$("more").addEventListener("click", () => { histLimit += 50; if (lastData) render(lastData, {demo: lastDemo}); });
+async function refresh() {
+  if (busyLoading) return;
+  const token = store.get(K_TOKEN);
+  if (!token) {
+    $("banner").innerHTML = `<div class="banner">これはサンプルデータです。「設定」で読み取り専用トークンを入れると、実際の状態が表示されます。</div>`;
+    render(demoData(), {demo: true});
+    return;
+  }
+  busyLoading = true;
+  $("meta").textContent = "読み込み中…";
+  const results = await Promise.allSettled(repos().map(r => loadRepo(r, token)));
+  busyLoading = false;
+  const ok = results.filter(r => r.status === "fulfilled").map(r => r.value);
+  const errs = results.map((r, i) => r.status === "rejected" ? `${repos()[i]}: ${r.reason.message}` : null).filter(Boolean);
+  $("banner").innerHTML = errs.length ? `<div class="banner err">${errs.map(esc).join("<br>")}</div>` : "";
+  render(ok);
+}
+
+const dlg = $("settings");
+$("openSettings").addEventListener("click", () => {
+  $("token").value = "";
+  $("token").placeholder = store.get(K_TOKEN) ? "保存済み（変えるときだけ入力）" : "github_pat_…";
+  $("repos").value = repos().join("\n");
+  dlg.showModal();
+});
+$("cancel").addEventListener("click", () => dlg.close());
+$("clearToken").addEventListener("click", () => { store.del(K_TOKEN); dlg.close(); refresh(); });
+$("settingsForm").addEventListener("submit", () => {
+  const tok = $("token").value.trim();
+  if (tok) store.set(K_TOKEN, tok);
+  store.set(K_REPOS, $("repos").value.trim());
+  setTimeout(refresh, 0);
+});
+$("reload").addEventListener("click", refresh);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
+setInterval(() => { if (!document.hidden) refresh(); }, AUTO_REFRESH_MS);
+refresh();
+}
+</script>
+</body>
+</html>
