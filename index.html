@@ -15,7 +15,7 @@
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 system-ui,-apple-system,"Hiragino Sans","Noto Sans JP","Yu Gothic UI",sans-serif;overflow-x:clip}
 a{color:inherit}
-header{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;padding:16px clamp(16px,3vw,32px);border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--bg);z-index:5}
+header{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;padding:16px clamp(16px,3vw,32px);border-bottom:1px solid var(--line);background:var(--bg)}
 h1{font-size:clamp(20px,3vw,26px);margin:0;line-height:1.2}
 .meta{color:var(--sub);font-size:13px}
 .tools{display:flex;gap:8px;align-items:center}
@@ -75,6 +75,25 @@ input,textarea{width:100%;font:inherit;font-size:16px;padding:10px;border-radius
 .row{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;margin-top:16px}
 @media (max-width:600px){.why{grid-row:auto}.witem{grid-template-columns:minmax(0,1fr)}.board{grid-auto-columns:85%}}
 @media (prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}
+
+.scroll{overflow-x:auto}
+.tabs{display:flex;gap:4px;overflow-x:auto;scrollbar-width:none;padding:0 clamp(16px,3vw,32px);border-bottom:1px solid var(--line);background:var(--bg);position:sticky;top:0;z-index:5}
+.tab{flex:none;display:flex;align-items:center;min-height:44px;padding:0 14px;text-decoration:none;color:var(--sub);border-bottom:3px solid transparent;font-weight:600}
+.tab.on{color:var(--ink);border-bottom-color:var(--blue)}
+.tab.missing{text-decoration:line-through}
+table.repos{width:100%;border-collapse:collapse;font-size:15px}
+.repos th,.repos td{padding:10px 12px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+.repos th:first-child,.repos td:first-child{text-align:left}
+.repos th{font-size:13px;color:var(--sub);font-weight:600}
+.repos td a{color:var(--blue)}
+.hotnum{color:var(--red);font-weight:700}
+.tag.eng{background:var(--ink);color:var(--bg)}
+.tag.eng.guess{background:transparent;color:var(--sub);border:1px dashed var(--sub)}
+.engs{font-size:13px;margin:-4px 0 8px}
+.model{font-size:12px;color:var(--sub)}
+.legend{display:flex;flex-wrap:wrap;gap:6px 16px;align-items:center;margin:8px 8px 0;font-size:13px;font-weight:600}
+.legend span{display:flex;align-items:center;gap:4px}
+.legend .sub{font-weight:400}
 /* ---------- AIチームの部屋 ---------- */
 .room{margin:0 0 24px;border-radius:12px;overflow:hidden;background:var(--wall);padding:12px 8px 8px}
 :root{--wall:light-dark(#e9eef5,#1a2230);--floor:light-dark(#c9b79c,#3a3226);--skin:#f2c9a0;--deskc:light-dark(#8a6a48,#6b5238)}
@@ -129,10 +148,19 @@ input,textarea{width:100%;font:inherit;font-size:16px;padding:10px;border-radius
     <button id="openSettings" type="button">設定</button>
   </div>
 </header>
+<nav class="tabs scroll" id="tabs" aria-label="表示の切り替え"></nav>
 <main>
   <div id="banner"></div>
   <section class="room" id="room" aria-label="AIチームの部屋"></section>
   <div class="stats" id="stats"></div>
+
+  <section id="summarySec">
+    <h2>リポジトリごと <small>名前を押すと、そのリポジトリだけの画面に切り替わります</small></h2>
+    <div class="scroll"><table class="repos">
+      <thead><tr><th>リポジトリ</th><th>判断待ち</th><th>作業中</th><th>レビュー中</th><th>着手待ち</th><th>完了（7日）</th></tr></thead>
+      <tbody id="repoRows"></tbody>
+    </table></div>
+  </section>
 
   <h2>Kei さんの判断待ち <small>上から順に見てください</small></h2>
   <div class="wait" id="wait"></div>
@@ -140,10 +168,10 @@ input,textarea{width:100%;font:inherit;font-size:16px;padding:10px;border-radius
   <h2>かんばん <small>状態ラベルごと（team/rules.md のラベル定義）</small></h2>
   <div class="board" id="board"></div>
 
-  <h2>役割ごとの担当 <small>role:* ラベルで集計</small></h2>
+  <h2>役割ごとの担当 <small>担当モデルは ai-team の役割カードから。件ごとのモデルは署名から（「?」は推定）</small></h2>
   <div class="roles" id="roles"></div>
 
-  <h2>履歴 <small>直近7日。AIの操作はすべて Kei 名義のため「誰が」は推定です</small></h2>
+  <h2>履歴 <small>直近7日。「誰が」は署名から。署名が無いものは「?」つきの推定です</small></h2>
   <ul class="tl" id="history"></ul>
   <button type="button" class="more" id="more" hidden>もっと見る</button>
 </main>
@@ -153,9 +181,11 @@ input,textarea{width:100%;font:inherit;font-size:16px;padding:10px;border-radius
     <h2>設定</h2>
     <label for="token">GitHub トークン（読み取り専用）</label>
     <input id="token" type="password" autocomplete="off" placeholder="github_pat_…">
-    <p class="help">Fine-grained トークンで、対象リポジトリに Issues・Pull requests・Metadata の Read-only 権限だけを付けてください。トークンはこの端末のブラウザにだけ保存され、GitHub 以外には送られません。</p>
+    <p class="help">Fine-grained トークンで、対象リポジトリに Issues・Pull requests・Metadata の Read-only 権限を付けてください。担当モデルを出すには、役割カードのリポジトリに Contents の Read-only も必要です。トークンはこの端末のブラウザにだけ保存され、GitHub 以外には送られません。</p>
     <label for="repos">対象リポジトリ（1行に1つ）</label>
     <textarea id="repos" rows="4" placeholder="owner/name"></textarea>
+    <label for="cardsRepo">役割カードのリポジトリ</label>
+    <input id="cardsRepo" type="text" autocomplete="off" placeholder="owner/name">
     <div class="row">
       <button type="button" id="clearToken">トークンを消す</button>
       <button type="button" id="cancel">閉じる</button>
@@ -166,12 +196,13 @@ input,textarea{width:100%;font:inherit;font-size:16px;padding:10px;border-radius
 
 <script>
 {
-const DEFAULT_REPOS = ["Kei-bg/ai-team", "Kei-bg/hex-game"];
+const DEFAULT_REPOS = ["Kei-bg/ai-team", "Kei-bg/hex-game", "Kei-bg/ai-team-dashboard"];
+const DEFAULT_CARDS = "Kei-bg/ai-team";
 const DAYS = 7;
 const AUTO_REFRESH_MS = 5 * 60 * 1000;
-const K_TOKEN = "aiteam-dash-token", K_REPOS = "aiteam-dash-repos";
+const K_TOKEN = "aiteam-dash-token", K_REPOS = "aiteam-dash-repos", K_CARDS = "aiteam-dash-cards";
 
-// かんばんの列。上から順に判定し、最初に当てはまった列に置く（team/rules.md 2. ラベル）
+// かんばんの列。上から順に判定し、最初に当てはまった列に置く（ai-team の team/rules.md 2. ラベル）
 const COLUMNS = [
   {id: "human", name: "人の判断待ち", label: "needs:human", alert: true},
   {id: "merge", name: "マージ待ち", label: "ai:awaiting-human", alert: true},
@@ -185,6 +216,14 @@ const COLUMNS = [
   {id: "done", name: "完了（7日）", label: null}
 ];
 
+// 役割の表示名と、部屋に並べる順番
+const ROLE_NAMES = {pm: "PM", developer: "開発", reviewer: "レビュー", designer: "デザイン"};
+const ROLE_ORDER = ["pm", "developer", "designer", "reviewer"];
+// エンジン（engines.json のキー）の表示名
+const ENGINE_NAMES = {claude: "Claude", codex: "Codex", openai: "Codex", gemini: "Gemini"};
+const roleName = r => ROLE_NAMES[r] || r;
+const engineName = e => ENGINE_NAMES[e] || e || "不明";
+
 const store = {
   get(k) { try { return localStorage.getItem(k); } catch { return null; } },
   set(k, v) { try { localStorage.setItem(k, v); } catch {} },
@@ -192,14 +231,18 @@ const store = {
 };
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c]));
+const validRepo = s => /^[\w.-]+\/[\w.-]+$/.test(s);
 const repos = () => {
-  const r = (store.get(K_REPOS) || "").split(/\s+/).map(s => s.trim()).filter(s => /^[\w.-]+\/[\w.-]+$/.test(s));
+  const r = (store.get(K_REPOS) || "").split(/\s+/).map(s => s.trim()).filter(validRepo);
   return r.length ? r : DEFAULT_REPOS;
 };
+const cardsRepo = () => { const r = (store.get(K_CARDS) || "").trim(); return validRepo(r) ? r : DEFAULT_CARDS; };
 const short = r => r.split("/")[1];
+const viewId = r => short(r).replace(/[^A-Za-z0-9-]/g, "-");
 const names = it => it.labels.map(l => typeof l === "string" ? l : l.name);
 const has = (it, n) => names(it).includes(n);
 const isPR = it => !!it.pull_request;
+const rolesOf = it => names(it).filter(n => n.startsWith("role:")).map(n => n.slice(5));
 const ago = iso => {
   const m = Math.round((Date.now() - new Date(iso)) / 60000);
   if (m < 1) return "たった今";
@@ -214,18 +257,19 @@ const fmt = iso => {
 };
 
 // ---------- GitHub API ----------
+const apiErr = status => status === 401 ? "トークンが無効です" : status === 404 ? "見つからないか、トークンに権限がありません" : status === 403 ? "権限不足か、API の回数制限です" : `エラー ${status}`;
+async function ghOne(path, token) {
+  const res = await fetch(`https://api.github.com/${path}`, {
+    headers: {Accept: "application/vnd.github+json", Authorization: `Bearer ${token}`, "X-GitHub-Api-Version": "2022-11-28"}
+  });
+  if (!res.ok) throw new Error(apiErr(res.status));
+  return res.json();
+}
 async function gh(path, token) {
   const out = [];
   for (let page = 1; page <= 3; page++) {
     const sep = path.includes("?") ? "&" : "?";
-    const res = await fetch(`https://api.github.com/${path}${sep}per_page=100&page=${page}`, {
-      headers: {Accept: "application/vnd.github+json", Authorization: `Bearer ${token}`, "X-GitHub-Api-Version": "2022-11-28"}
-    });
-    if (!res.ok) {
-      const msg = res.status === 401 ? "トークンが無効です" : res.status === 404 ? "リポジトリが見つからないか、トークンに権限がありません" : res.status === 403 ? "権限不足か、API の回数制限です" : `エラー ${res.status}`;
-      throw new Error(msg);
-    }
-    const data = await res.json();
+    const data = await ghOne(`${path}${sep}per_page=100&page=${page}`, token);
     out.push(...data);
     if (data.length < 100) break;
   }
@@ -243,6 +287,51 @@ async function loadRepo(repo, token) {
   return {repo, open, closed: recent.filter(i => i.closed_at && i.closed_at >= since), events: events.filter(e => e.created_at >= since), comments};
 }
 
+// ai-team の役割カード（team/roles/*.md）の frontmatter を読む
+const b64utf8 = b => new TextDecoder().decode(Uint8Array.from(atob(b.replace(/\s/g, "")), c => c.charCodeAt(0)));
+function parseFront(text) {
+  const m = text.match(/^---\s*\n([\s\S]*?)\n---/);
+  if (!m) return null;
+  const o = {};
+  for (const line of m[1].split("\n")) {
+    const kv = line.match(/^([\w-]+):\s*(.*)$/);
+    if (kv) o[kv[1]] = kv[2].replace(/^["']|["']$/g, "").trim();
+  }
+  return o.role ? o : null;
+}
+async function loadCards(token) {
+  const repo = cardsRepo();
+  const list = await ghOne(`repos/${repo}/contents/team/roles`, token);
+  const files = list.filter(f => f.type === "file" && f.name.endsWith(".md") && !f.name.startsWith("_") && f.name !== "README.md");
+  const cards = await Promise.all(files.map(f => ghOne(`repos/${repo}/contents/${f.path}`, token).then(d => parseFront(b64utf8(d.content)))));
+  return Object.fromEntries(cards.filter(Boolean).map(c => [c.role, c]));
+}
+
+// ---------- 署名（ai-team team/rules.md 5.4） ----------
+// <!-- ai-team: role=developer engine=claude model=claude-opus-5-5 -->
+function parseSig(body) {
+  const all = [...String(body || "").matchAll(/<!--\s*ai-team:([^>]*?)-->/g)];
+  if (!all.length) return null;
+  const o = {};
+  for (const [, k, v] of all[all.length - 1][1].matchAll(/([\w-]+)=([^\s]+)/g)) o[k] = v;
+  return o.role || o.engine ? o : null;
+}
+const stripSig = s => String(s || "").replace(/<!--[\s\S]*?-->/g, "");
+
+// 件ごとの担当モデル。署名があればそれ、無ければ役割カードから推定する
+function modelOf(it, repoData, cards) {
+  const num = it.number;
+  const cs = (repoData ? repoData.comments : []).filter(c => Number(c.issue_url.split("/").pop()) === num);
+  cs.sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+  for (const c of cs) { const s = parseSig(c.body); if (s) return {...s, sure: true}; }
+  const s = parseSig(it.body);
+  if (s && (s.role !== "pm" || ["request", "proposal"].includes(columnOf(it)))) return {...s, sure: true};
+  const col = columnOf(it);
+  const role = col === "review" ? "reviewer" : col === "request" || col === "proposal" ? "pm" : (rolesOf(it)[0] || "developer");
+  const card = cards[role];
+  return card ? {role, engine: card.engine, sure: false} : null;
+}
+
 // ---------- 整理 ----------
 function columnOf(it) {
   for (const c of COLUMNS) if (c.label && has(it, c.label)) return c.id;
@@ -257,22 +346,23 @@ function waitReason(it) {
   return null;
 }
 
-// 全員が Kei 名義なので、ラベルと本文から「誰の操作か」を推定する
+// 署名が無いとき、ラベルと本文から「誰の操作か」を推定する（全員が Kei 名義のため）
 function guessWho(kind, x) {
   if (kind === "label") {
     const l = x;
     if (l === "request:agreed" || l === "proposal:accepted") return "Kei";
-    if (l === "ai:in-progress" || l === "ai:in-review") return "開発AI";
-    if (l === "ai:changes-requested" || l === "ai:awaiting-human") return "レビューAI";
-    if (l === "ai:ready" || l === "proposal" || l.startsWith("role:")) return "PM";
+    if (l === "ai:in-progress" || l === "ai:in-review") return "開発?";
+    if (l === "ai:changes-requested" || l === "ai:awaiting-human") return "レビュー?";
+    if (l === "ai:ready" || l === "proposal" || l.startsWith("role:")) return "PM?";
     return "";
   }
   if (kind === "comment") {
-    if (/差し戻し回数/.test(x)) return "レビューAI";
-    if (/Generated by \[Claude Code\]|🤖 Generated with/.test(x)) return "AI";
+    const s = parseSig(x);
+    if (s) return `${roleName(s.role)}・${engineName(s.engine)}${s.via ? `（${roleName(s.via)}が転記）` : ""}`;
+    if (/差し戻し回数/.test(x)) return "レビュー?";
+    if (/Generated by \[Claude Code\]|🤖 Generated with/.test(x)) return "AI?";
     return "Kei?";
   }
-  if (kind === "merged") return "Kei";
   return "";
 }
 
@@ -282,7 +372,7 @@ function buildHistory(r) {
   const rows = [];
   for (const e of r.events) {
     const it = e.issue || {};
-    const ref = {repo: r.repo, num: it.number, title: it.title, url: it.html_url, pr: !!it.pull_request};
+    const ref = {repo: r.repo, num: it.number, title: it.title, url: it.html_url};
     if (e.event === "labeled") rows.push({...ref, at: e.created_at, who: guessWho("label", e.label.name), what: `ラベル「${e.label.name}」を付けた`, key: ["needs:human", "ai:awaiting-human"].includes(e.label.name)});
     else if (e.event === "unlabeled") rows.push({...ref, at: e.created_at, who: "", what: `ラベル「${e.label.name}」を外した`});
     else if (e.event === "merged") rows.push({...ref, at: e.created_at, who: "Kei", what: "マージした", key: true});
@@ -292,33 +382,49 @@ function buildHistory(r) {
   for (const c of r.comments) {
     const num = Number(c.issue_url.split("/").pop());
     const it = titles.get(num);
-    rows.push({repo: r.repo, num, title: it ? it.title : "", url: c.html_url, pr: it ? isPR(it) : false, at: c.created_at, who: guessWho("comment", c.body || ""), what: "コメントした", body: (c.body || "").replace(/\s+/g, " ").slice(0, 120)});
+    rows.push({repo: r.repo, num, title: it ? it.title : "", url: c.html_url, at: c.created_at, who: guessWho("comment", c.body || ""), what: "コメントした", body: stripSig(c.body).replace(/\s+/g, " ").trim().slice(0, 120)});
   }
   return rows;
 }
 
-
 // ---------- AIチームの部屋（キャラクター） ----------
-// 絵はここ（ART）にまとめてある。デザイン担当AIが差し替えるときは ART だけを書き換える。
+// 絵はここ（ART）にまとめてある。デザイン担当が差し替えるときは ART だけを書き換える。
+// 見た目はモデル（エンジン）ごと、机の上の道具は役割ごとに変わる。
 // 状態クラス: typing（打鍵）/ reading（読む）/ writing（書く）/ scratch（頭をかく）/ sleep（居眠り）
 const ART = {
-  colors: {kei: "#3d4451", pm: "#0b4f8a", developer: "#1f7a3a", reviewer: "#b4690e", other: "#6b4fa0"},
-  hair: {kei: "#14110f", pm: "#2b2118", developer: "#4a2f1b", reviewer: "#1c1c1c", other: "#5a3a22"},
-  // 役割のキャラクター（viewBox 0 0 160 130）。机・椅子・体・頭・腕を描く
-  character(role, tool, extra = "") {
-    const c = ART.colors[role] || ART.colors.other, h = ART.hair[role] || ART.hair.other;
+  // モデルごとの見た目（各社のロゴは使わない、オリジナルの人物）
+  looks: {
+    claude: {shirt: "#c8643b", hair: "#5a3a22", acc: "glasses"},
+    codex: {shirt: "#22303c", hair: "#1c1c1c", acc: "headphones"},
+    openai: {shirt: "#22303c", hair: "#1c1c1c", acc: "headphones"},
+    gemini: {shirt: "#3b6fd8", hair: "#2b2118", acc: "band"},
+    kei: {shirt: "#3d4451", hair: "#14110f", acc: ""},
+    other: {shirt: "#6b4fa0", hair: "#4a2f1b", acc: ""}
+  },
+  accessory(kind) {
+    if (kind === "glasses") return `<g fill="none" stroke="#3a2a20" stroke-width="1.6"><circle cx="74" cy="42" r="4.5"/><circle cx="86" cy="42" r="4.5"/><path d="M78.5 42h3"/></g>`;
+    if (kind === "headphones") return `<path d="M62 42 Q62 18 80 18 Q98 18 98 42" fill="none" stroke="#19a3a3" stroke-width="3.5"/><rect x="58" y="37" width="7" height="12" rx="3" fill="#19a3a3"/><rect x="95" y="37" width="7" height="12" rx="3" fill="#19a3a3"/>`;
+    if (kind === "band") return `<path d="M64 31 Q80 22 96 31" fill="none" stroke="#8ab4ff" stroke-width="3.5" stroke-linecap="round"/>`;
+    return "";
+  },
+  // viewBox 0 0 160 130。机・椅子・体・頭・腕を描く
+  character(engine, tool, extra = "") {
+    const L = ART.looks[engine] || ART.looks.other, c = L.shirt;
     const laptop = `<rect x="58" y="70" width="44" height="28" rx="3" fill="#2d333b"/><rect class="screen" x="61" y="73" width="38" height="22" rx="2"/><rect x="52" y="97" width="56" height="4" rx="2" fill="#57606a"/>`;
     const papers = `<rect x="50" y="94" width="34" height="6" fill="#fff" stroke="#c8ccd2"/><rect x="88" y="92" width="22" height="8" fill="#fff" stroke="#c8ccd2"/>`;
+    const palette = `<rect x="52" y="92" width="30" height="8" rx="2" fill="#fff" stroke="#c8ccd2"/><circle cx="58" cy="96" r="2" fill="#e5484d"/><circle cx="65" cy="96" r="2" fill="#f5a524"/><circle cx="72" cy="96" r="2" fill="#30a46c"/><circle cx="79" cy="96" r="2" fill="#3e63dd"/>${`<rect x="88" y="90" width="22" height="10" fill="#fff" stroke="#c8ccd2"/>`}`;
+    const tools = {laptop, papers, palette};
     return `<svg viewBox="0 0 160 130" role="img" aria-hidden="true">
       <rect x="-12" y="106" width="184" height="24" fill="var(--floor)"/>
       <rect x="62" y="44" width="36" height="58" rx="8" fill="#555c66"/>
       <g class="body"><rect x="58" y="54" width="44" height="40" rx="12" fill="${c}"/></g>
       <g class="head">
         <circle cx="80" cy="40" r="17" fill="var(--skin)"/>
-        <path d="M63 38 Q64 20 80 21 Q97 20 97 38 Q92 28 80 29 Q68 28 63 38Z" fill="${h}"/>
+        <path d="M63 38 Q64 20 80 21 Q97 20 97 38 Q92 28 80 29 Q68 28 63 38Z" fill="${L.hair}"/>
         <g class="eye-o" fill="#222"><circle cx="74" cy="42" r="2"/><circle cx="86" cy="42" r="2"/></g>
         <g class="eye-c" stroke="#222" stroke-width="1.6" stroke-linecap="round"><path d="M71 43h6M83 43h6"/></g>
         <path d="M76 49 Q80 51 84 49" stroke="#a0522d" stroke-width="1.4" fill="none" stroke-linecap="round"/>
+        ${ART.accessory(L.acc)}
       </g>
       <text class="zzz" x="100" y="22" font-size="14" font-weight="700" fill="var(--blue)">Z<tspan font-size="10" dy="-6">z</tspan></text>
       <rect class="arm arm-l" x="56" y="62" width="9" height="34" rx="4.5" fill="${c}"/>
@@ -326,7 +432,7 @@ const ART = {
       <rect class="arm-up" x="95" y="34" width="9" height="30" rx="4.5" fill="${c}"/>
       <rect x="20" y="100" width="120" height="8" rx="2" fill="var(--deskc)"/>
       <rect x="28" y="108" width="6" height="20" fill="var(--deskc)"/><rect x="126" y="108" width="6" height="20" fill="var(--deskc)"/>
-      ${tool === "laptop" ? laptop : tool === "papers" ? papers : extra}
+      ${tools[tool] || extra}
       <rect class="paper" x="66" y="70" width="30" height="24" fill="#fff" stroke="#c8ccd2"/>
       <rect class="pen" x="98" y="84" width="3" height="14" rx="1" fill="#222" transform="rotate(25 99 91)"/>
     </svg>`;
@@ -338,13 +444,17 @@ const ART = {
     const badge = `<g class="glow"><circle cx="48" cy="${82 - n * 5}" r="9" fill="var(--red)"/><text x="48" y="${87 - n * 5}" text-anchor="middle" font-size="14" font-weight="700" fill="#fff">!</text></g>`;
     const cup = `<rect x="104" y="90" width="12" height="10" rx="2" fill="#fff" stroke="#c8ccd2"/><path d="M116 93h3v4h-3" stroke="#c8ccd2" fill="none"/>`;
     return ART.character("kei", "none", pile + badge + cup);
+  },
+  // 凡例用の小さな顔
+  face(engine) {
+    const L = ART.looks[engine] || ART.looks.other;
+    return `<svg viewBox="58 14 44 46" width="28" height="28" aria-hidden="true"><circle cx="80" cy="40" r="17" fill="var(--skin)"/><path d="M63 38 Q64 20 80 21 Q97 20 97 38 Q92 28 80 29 Q68 28 63 38Z" fill="${L.hair}"/><g fill="#222"><circle cx="74" cy="42" r="2"/><circle cx="86" cy="42" r="2"/></g>${ART.accessory(L.acc)}<rect x="62" y="56" width="36" height="6" rx="3" fill="${L.shirt}"/></svg>`;
   }
 };
+const ROLE_TOOL = {pm: "papers", reviewer: "papers", designer: "palette"};
 
 const firstOf = (xs, pred) => xs.find(pred);
-function roomSeats(all, waits) {
-  const roleOf = it => names(it).filter(n => n.startsWith("role:")).map(n => n.slice(5));
-  const devItems = all.filter(x => { const r = roleOf(x.it); return !r.length || r.includes("developer"); });
+function roomSeats(all, waits, cards) {
   const workerState = xs => {
     const a = firstOf(xs, x => has(x.it, "ai:in-progress"));
     if (a) return {state: "typing", item: a, say: "作業中"};
@@ -352,50 +462,100 @@ function roomSeats(all, waits) {
     if (b) return {state: "scratch", item: b, say: "直し中"};
     return {state: "sleep"};
   };
-  const seats = [];
-  // PM: すり合わせ中の要望、合意済み要望・採用済み提案の分解待ち
-  const pmItem = firstOf(all, x => has(x.it, "request") || has(x.it, "proposal:accepted"));
-  seats.push({role: "pm", name: "PM", tool: "papers", ...(pmItem ? {state: "writing", item: pmItem, say: "整理中"} : {state: "sleep"})});
-  seats.push({role: "developer", name: "開発", tool: "laptop", ...workerState(devItems)});
-  const rv = firstOf(all, x => has(x.it, "ai:in-review"));
-  seats.push({role: "reviewer", name: "レビュー", tool: "papers", ...(rv ? {state: "reading", item: rv, say: "確認中"} : {state: "sleep"})});
-  // developer 以外の role:* が付いた件があれば、その役割のキャラクターを足す
-  const extra = [...new Set(all.flatMap(x => roleOf(x.it)))].filter(r => r !== "developer").sort();
-  for (const r of extra) seats.push({role: r, name: r, tool: "laptop", ...workerState(all.filter(x => roleOf(x.it).includes(r)))});
+  const labelRoles = all.flatMap(x => rolesOf(x.it));
+  const roles = [...new Set([...ROLE_ORDER.filter(r => cards[r] || ["pm", "developer", "reviewer"].includes(r)), ...Object.keys(cards), ...labelRoles])];
+  roles.sort((a, b) => (ROLE_ORDER.indexOf(a) + 1 || 99) - (ROLE_ORDER.indexOf(b) + 1 || 99) || a.localeCompare(b));
+  const seats = roles.map(role => {
+    let st;
+    if (role === "pm") { const i = firstOf(all, x => has(x.it, "request") || has(x.it, "proposal:accepted")); st = i ? {state: "writing", item: i, say: "整理中"} : {state: "sleep"}; }
+    else if (role === "reviewer") { const i = firstOf(all, x => has(x.it, "ai:in-review")); st = i ? {state: "reading", item: i, say: "確認中"} : {state: "sleep"}; }
+    else if (role === "developer") st = workerState(all.filter(x => { const r = rolesOf(x.it); return !r.length || r.includes("developer"); }));
+    else st = workerState(all.filter(x => rolesOf(x.it).includes(role)));
+    const card = cards[role];
+    let engine = card ? card.engine : "", sure = false;
+    if (st.item) { const m = st.item.model; if (m && m.sure && m.role === role) { engine = m.engine; sure = true; } }
+    return {role, tool: ROLE_TOOL[role] || "laptop", engine, sure, card, ...st};
+  });
   const hot = waits.filter(x => !x.w.soft);
-  seats.push({kei: true, name: "Kei さん", stack: hot.length, alarm: hot.some(x => has(x.it, "needs:human")), item: hot[0]});
+  seats.push({kei: true, stack: hot.length, alarm: hot.some(x => has(x.it, "needs:human")), item: hot[0]});
   return seats;
 }
 
-function renderRoom(all, waits) {
+function renderRoom(all, waits, cards) {
   const label = {typing: "作業中", scratch: "差し戻しを直し中", reading: "レビュー中", writing: "要望を整理中", sleep: "待機中"};
-  $("room").innerHTML = `<div class="seats">${roomSeats(all, waits).map(s => {
+  const seats = roomSeats(all, waits, cards);
+  const used = [...new Set(seats.filter(s => !s.kei && s.engine).map(s => s.engine))];
+  $("room").innerHTML = `<div class="seats">${seats.map(s => {
     const it = s.item && s.item.it;
-    const href = it ? esc(it.html_url) : "";
-    const tag = it ? `a href="${href}" target="_blank" rel="noopener"` : "div";
+    const tag = it ? `a href="${esc(it.html_url)}" target="_blank" rel="noopener"` : "div";
     const end = it ? "a" : "div";
     if (s.kei) {
       const say = s.stack ? `判断待ち ${s.stack}件${s.alarm ? "（AIが停止中あり）" : ""}` : "判断待ちなし";
-      return `<${tag} class="seat c kei ${s.stack ? "reading" : "idle"}${s.alarm ? " alarm" : ""}" title="${esc(it ? it.title : say)}"><span class="bubble"><span>${esc(say)}</span></span>${ART.kei(s.stack, s.alarm)}<span class="who2">${esc(s.name)}</span></${end}>`;
+      return `<${tag} class="seat c kei ${s.stack ? "reading" : "idle"}${s.alarm ? " alarm" : ""}" title="${esc(it ? it.title : say)}"><span class="bubble"><span>${esc(say)}</span></span>${ART.kei(s.stack, s.alarm)}<span class="who2">Kei さん</span></${end}>`;
     }
     const say = it ? `${s.say}: ${it.title}` : "Zzz…";
-    return `<${tag} class="seat c ${s.state}" title="${esc(it ? it.title : label.sleep)}"><span class="bubble"><span>${esc(say)}</span></span>${ART.character(s.role, s.tool)}<span class="who2">${esc(s.name)}<small>${esc(label[s.state])}</small></span></${end}>`;
-  }).join("")}</div>`;
+    const eng = s.engine ? `${engineName(s.engine)}${s.sure || !it ? "" : "?"}` : "モデル不明";
+    return `<${tag} class="seat c ${s.state}" title="${esc(it ? it.title : label.sleep)}"><span class="bubble"><span>${esc(say)}</span></span>${ART.character(s.engine, s.tool)}<span class="who2">${esc(roleName(s.role))}<small>${esc(label[s.state])}</small></span><span class="model">${esc(eng)}</span></${end}>`;
+  }).join("")}</div>${used.length ? `<div class="legend">${used.map(e => `<span>${ART.face(e)}${esc(engineName(e))}</span>`).join("")}<span class="sub">「?」は署名が無く、役割カードから推定</span></div>` : ""}`;
 }
 
 // ---------- 描画 ----------
-function itemTags(it, repo) {
+function modelTag(m) {
+  if (!m || !m.engine) return "";
+  return `<span class="tag eng${m.sure ? "" : " guess"}" title="${m.sure ? "署名より" : "役割カードから推定"}">${esc(engineName(m.engine))}${m.sure ? "" : "?"}</span>`;
+}
+function itemTags(x) {
+  const {it, repo} = x;
   const t = [`<span class="tag pr">${esc(short(repo))} ${isPR(it) ? "PR" : "Issue"} #${esc(it.number)}</span>`];
   for (const n of names(it)) {
-    if (n.startsWith("role:")) t.push(`<span class="tag">${esc(n.slice(5))}</span>`);
+    if (n.startsWith("role:")) t.push(`<span class="tag">${esc(roleName(n.slice(5)))}</span>`);
     if (n === "proposal:accepted" || n === "request:agreed") t.push(`<span class="tag ok">${n === "request:agreed" ? "合意済み" : "採用済み"}</span>`);
   }
+  t.push(modelTag(x.model));
   return `<div class="tags">${t.join("")}</div>`;
 }
 
-function render(data, {demo = false} = {}) {
-  const all = data.flatMap(r => r.open.map(it => ({it, repo: r.repo})));
-  const done = data.flatMap(r => r.closed.map(it => ({it, repo: r.repo})));
+const busy = x => ["progress", "review", "changes"].includes(columnOf(x.it));
+function countsOf(r) {
+  const open = r.open;
+  return {
+    hot: open.filter(it => { const w = waitReason(it); return w && !w.soft; }).length,
+    busy: open.filter(it => ["progress", "changes"].includes(columnOf(it))).length,
+    review: open.filter(it => columnOf(it) === "review").length,
+    ready: open.filter(it => columnOf(it) === "ready").length,
+    done: r.closed.length
+  };
+}
+
+let state = {data: [], cards: {}, demo: false, errs: []};
+function currentView(data) {
+  const h = decodeURIComponent(location.hash.slice(1));
+  return data.some(r => viewId(r.repo) === h) ? h : "summary";
+}
+
+function render() {
+  const {data: allData, cards, demo} = state;
+  const view = currentView(allData);
+  const data = view === "summary" ? allData : allData.filter(r => viewId(r.repo) === view);
+  const byRepo = new Map(allData.map(r => [r.repo, r]));
+  const wrap = (it, repo) => ({it, repo, model: modelOf(it, byRepo.get(repo), cards)});
+  const all = data.flatMap(r => r.open.map(it => wrap(it, r.repo)));
+  const done = data.flatMap(r => r.closed.map(it => wrap(it, r.repo)));
+
+  // タブ
+  $("tabs").innerHTML = [{id: "summary", name: "サマリー"}, ...repos().map(r => ({id: viewId(r), name: short(r), missing: !byRepo.has(r)}))].map(t =>
+    `<a href="#${esc(t.id)}" class="tab${t.id === view ? " on" : ""}${t.missing ? " missing" : ""}"${t.id === view ? ' aria-current="page"' : ""}>${esc(t.name)}</a>`).join("");
+
+  // サマリーだけ: リポジトリごとの行
+  $("summarySec").hidden = view !== "summary";
+  if (view === "summary") {
+    $("repoRows").innerHTML = repos().map(name => {
+      const r = byRepo.get(name);
+      if (!r) return `<tr><td><span class="ttl">${esc(short(name))}</span></td><td colspan="5" class="sub">読み込めませんでした</td></tr>`;
+      const c = countsOf(r);
+      return `<tr><td><a href="#${esc(viewId(name))}" class="ttl">${esc(short(name))}</a></td><td class="${c.hot ? "hotnum" : ""}">${c.hot}</td><td>${c.busy}</td><td>${c.review}</td><td>${c.ready}</td><td>${c.done}</td></tr>`;
+    }).join("");
+  }
 
   // 判断待ち
   const waits = all.map(x => ({...x, w: waitReason(x.it)})).filter(x => x.w);
@@ -415,80 +575,87 @@ function render(data, {demo = false} = {}) {
   $("board").innerHTML = COLUMNS.filter(c => c.id !== "other" || cols.other.length).map(c =>
     `<section class="col${c.alert && cols[c.id].length ? " alert" : ""}">
       <h3>${esc(c.name)} <span>${cols[c.id].length}</span></h3>
-      ${cols[c.id].map(({it, repo}) => `<a class="card" href="${esc(it.html_url)}" target="_blank" rel="noopener"><div class="ttl">${esc(it.title)}</div>${itemTags(it, repo)}</a>`).join("") || `<p class="empty">なし</p>`}
+      ${cols[c.id].map(x => `<a class="card" href="${esc(x.it.html_url)}" target="_blank" rel="noopener"><div class="ttl">${esc(x.it.title)}</div>${itemTags(x)}</a>`).join("") || `<p class="empty">なし</p>`}
     </section>`).join("");
 
-  // 役割ごと
-  const byRole = new Map();
+  // 役割ごと（役割カードの担当エンジンつき）
+  const byRole = new Map(Object.keys(cards).filter(r => cards[r].label).map(r => [r, []]));
   for (const x of all) {
-    const rs = names(x.it).filter(n => n.startsWith("role:"));
+    const rs = rolesOf(x.it);
     for (const r of rs.length ? rs : ["(未割り当て)"]) {
       if (!byRole.has(r)) byRole.set(r, []);
       byRole.get(r).push(x);
     }
   }
   const colName = id => COLUMNS.find(c => c.id === id).name;
-  const busy = x => ["progress", "review", "changes"].includes(columnOf(x.it));
-  $("roles").innerHTML = [...byRole.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([role, xs]) => {
+  const engLine = card => card ? `<div class="engs">担当 <b>${esc(engineName(card.engine))}</b>${card.fallback && card.fallback !== card.engine ? ` ・ 代わり ${esc(engineName(card.fallback))}` : ""}${card.cross_review_engine ? ` ・ 相互レビュー ${esc(engineName(card.cross_review_engine))}` : ""}</div>` : `<div class="engs sub">役割カードなし</div>`;
+  const coreCards = Object.values(cards).filter(c => !c.label);
+  $("roles").innerHTML = [...byRole.entries()].sort((a, b) => (ROLE_ORDER.indexOf(a[0]) + 1 || 99) - (ROLE_ORDER.indexOf(b[0]) + 1 || 99) || a[0].localeCompare(b[0])).map(([role, xs]) => {
     xs.sort((a, b) => busy(b) - busy(a));
     const n = xs.filter(busy).length;
-    return `<div class="role"><h3>${esc(role.replace(/^role:/, ""))} <span class="meta">作業中 ${n} ・ 担当 ${xs.length}</span></h3><ul>${
-      xs.map(({it, repo}) => `<li><a href="${esc(it.html_url)}" target="_blank" rel="noopener"><span class="st">${esc(colName(columnOf(it)))}</span>${esc(it.title)} <span class="meta">${esc(short(repo))} #${esc(it.number)}</span></a></li>`).join("")
+    return `<div class="role"><h3>${esc(roleName(role))} <span class="meta">作業中 ${n} ・ 担当 ${xs.length}</span></h3>${role === "(未割り当て)" ? "" : engLine(cards[role])}<ul>${
+      xs.map(x => `<li><a href="${esc(x.it.html_url)}" target="_blank" rel="noopener"><span class="st">${esc(colName(columnOf(x.it)))}</span>${esc(x.it.title)} <span class="meta">${esc(short(x.repo))} #${esc(x.it.number)}</span> ${modelTag(x.model)}</a></li>`).join("") || `<li class="sub">担当中の件はありません</li>`
     }</ul></div>`;
-  }).join("") || `<p class="empty">担当中の件はありません。</p>`;
+  }).join("") + coreCards.map(c => `<div class="role"><h3>${esc(roleName(c.role))} <span class="meta">チーム全体を担当</span></h3>${engLine(c)}</div>`).join("");
 
   // 履歴
   const histAll = data.flatMap(buildHistory).sort((a, b) => new Date(b.at) - new Date(a.at));
   const hist = histAll.slice(0, histLimit);
   $("more").hidden = histAll.length <= histLimit;
-  lastData = data; lastDemo = demo;
   $("history").innerHTML = hist.map(h =>
     `<li class="${h.key ? "k" : ""}"><div class="when">${esc(fmt(h.at))}（${esc(ago(h.at))}）</div>
       <div>${h.who ? `<span class="who">${esc(h.who)}</span>` : ""}<a href="${esc(h.url)}" target="_blank" rel="noopener">${esc(short(h.repo))} #${esc(h.num)} ${esc(h.title)}</a> を${esc(h.what)}</div>
       ${h.body ? `<div class="body">${esc(h.body)}</div>` : ""}</li>`).join("") || `<li>直近${DAYS}日の動きはありません。</li>`;
 
-  renderRoom(all, waits);
+  renderRoom(all, waits, cards);
 
   // 数字
   const nHot = waits.filter(x => !x.w.soft).length;
-  const nBusy = all.filter(busy).length;
   $("stats").innerHTML = [
     {n: nHot, t: "Kei さんの判断待ち", hot: nHot > 0},
-    {n: nBusy, t: "AIが作業・レビュー中"},
+    {n: all.filter(busy).length, t: "AIが作業・レビュー中"},
     {n: cols.ready.length, t: "着手待ち"},
     {n: done.length, t: `完了（${DAYS}日）`}
   ].map(s => `<div class="stat${s.hot ? " hot" : ""}"><b>${esc(s.n)}</b><span>${esc(s.t)}</span></div>`).join("");
 
-  $("meta").textContent = `${demo ? "サンプル表示" : data.map(r => short(r.repo)).join("・")} ・ ${fmt(new Date().toISOString())} 更新`;
+  const where = view === "summary" ? "サマリー" : view;
+  $("meta").textContent = `${demo ? "サンプル表示 ・ " : ""}${where} ・ ${fmt(new Date().toISOString())} 更新`;
+  $("banner").innerHTML = (demo ? `<div class="banner">これはサンプルデータです。「設定」で読み取り専用トークンを入れると、実際の状態が表示されます。</div>` : "")
+    + (state.errs.length ? `<div class="banner err">${state.errs.map(esc).join("<br>")}</div>` : "");
 }
 
 // ---------- サンプル（トークン未設定のとき） ----------
 function demoData() {
   const t = h => new Date(Date.now() - h * 36e5).toISOString();
   const L = (...n) => n.map(name => ({name}));
-  const I = (num, title, labels, h, pr = false) => ({number: num, title, labels: L(...labels), updated_at: t(h), created_at: t(h + 5), html_url: "#", pull_request: pr ? {} : undefined});
+  const sig = (role, engine) => `\n<!-- ai-team: role=${role} engine=${engine} -->`;
+  const I = (num, title, labels, h, pr = false, body = "") => ({number: num, title, labels: L(...labels), updated_at: t(h), created_at: t(h + 5), html_url: "#", pull_request: pr ? {} : undefined, body});
+  const C = (num, h, body) => ({issue_url: `.../issues/${num}`, html_url: "#", created_at: t(h), body});
   const a = {repo: "Kei-bg/ai-team",
     open: [
-      I(12, "役割を定期タスクとして登録する手順を書く", ["ai:awaiting-human", "role:developer"], 3, true),
+      I(12, "役割を定期タスクとして登録する手順を書く", ["ai:awaiting-human", "role:developer"], 3, true, "手順を追加" + sig("developer", "claude")),
       I(10, "週次要約の出し先を決める", ["proposal"], 20),
-      I(9, "AIチームの状態を見るダッシュボードを作る", ["ai:in-review", "role:developer"], 1, true),
+      I(9, "ルールに署名の節を足す", ["ai:in-review", "role:developer"], 1, true, "署名の節を追加" + sig("developer", "claude")),
       I(13, "動画担当の役割カードを追加したい", ["request"], 6)
     ],
     closed: [{...I(8, "AIチームの動きをGUIで見たい", ["request", "request:agreed"], 2), closed_at: t(2)}],
     events: [
-      {event: "labeled", label: {name: "ai:in-review"}, created_at: t(1), issue: {number: 9, title: "AIチームの状態を見るダッシュボードを作る", html_url: "#", pull_request: {}}},
+      {event: "labeled", label: {name: "ai:in-review"}, created_at: t(1), issue: {number: 9, title: "ルールに署名の節を足す", html_url: "#", pull_request: {}}},
       {event: "labeled", label: {name: "ai:awaiting-human"}, created_at: t(3), issue: {number: 12, title: "役割を定期タスクとして登録する手順を書く", html_url: "#", pull_request: {}}},
       {event: "labeled", label: {name: "request:agreed"}, created_at: t(2), issue: {number: 8, title: "AIチームの動きをGUIで見たい", html_url: "#"}}
     ],
-    comments: [{issue_url: ".../issues/12", html_url: "#", created_at: t(3.1), body: "差し戻し回数: 1\n判定: 合格。受け入れ条件をすべて満たしています。"}]
+    comments: [
+      C(12, 3.1, "差し戻し回数: 1\n判定: 合格。受け入れ条件をすべて満たしています。" + sig("reviewer", "claude")),
+      C(9, 0.8, "Codex のレビュー: 署名の形式は読み取りやすい。例を1つ足すとよい。\n<!-- ai-team: role=reviewer engine=codex via=reviewer -->")
+    ]
   };
   const h = {repo: "Kei-bg/hex-game",
     open: [
       I(21, "盤面の当たり判定がずれる", ["needs:human", "role:developer"], 30),
-      I(22, "タイトル画面を作る", ["ai:in-progress", "role:developer"], 2),
+      I(22, "タイトル画面を作る", ["ai:in-progress", "role:developer"], 2, false),
       I(23, "スコア表示を追加する", ["ai:ready", "role:developer"], 8),
-      I(24, "効果音を入れる", ["ai:changes-requested", "role:developer"], 4, true),
-      I(25, "紹介動画の台本を作る", ["ai:changes-requested", "role:video"], 5, true),
+      I(24, "効果音を入れる", ["ai:changes-requested", "role:developer"], 4, true, "効果音を追加" + sig("developer", "claude")),
+      I(27, "キャラクターの絵を描き直す", ["ai:in-progress", "role:designer"], 1),
       I(26, "ストア掲載文を書く", ["ai:ready", "role:marketing"], 9)
     ],
     closed: [{...I(19, "Android ビルドの設定", ["ai:awaiting-human"], 40, true), closed_at: t(40)}],
@@ -498,30 +665,44 @@ function demoData() {
       {event: "labeled", label: {name: "ai:in-progress"}, created_at: t(2), issue: {number: 22, title: "タイトル画面を作る", html_url: "#"}},
       {event: "labeled", label: {name: "ai:changes-requested"}, created_at: t(4), issue: {number: 24, title: "効果音を入れる", html_url: "#", pull_request: {}}}
     ],
-    comments: []
+    comments: [
+      C(27, 0.5, "配色案を3つ作りました。" + sig("designer", "codex")),
+      C(22, 1.5, "作業を始めます。" + sig("developer", "claude"))
+    ]
   };
-  return [a, h];
+  const d = {repo: "Kei-bg/ai-team-dashboard", open: [I(3, "画面全体のデザインを見直す", ["role:designer"], 1)], closed: [], events: [], comments: []};
+  return [a, h, d];
+}
+function demoCards() {
+  return {
+    pm: {role: "pm", label: "", engine: "claude", fallback: "claude", cross_review_engine: ""},
+    developer: {role: "developer", label: "role:developer", engine: "claude", fallback: "claude", cross_review_engine: "codex"},
+    designer: {role: "designer", label: "role:designer", engine: "codex", fallback: "claude", cross_review_engine: ""},
+    reviewer: {role: "reviewer", label: "", engine: "claude", fallback: "claude", cross_review_engine: "codex"}
+  };
 }
 
 // ---------- 起動 ----------
-let busyLoading = false, histLimit = 30, lastData = null, lastDemo = false;
-$("more").addEventListener("click", () => { histLimit += 50; if (lastData) render(lastData, {demo: lastDemo}); });
+let busyLoading = false, histLimit = 30;
+$("more").addEventListener("click", () => { histLimit += 50; render(); });
+window.addEventListener("hashchange", () => { histLimit = 30; render(); window.scrollTo(0, 0); });
 async function refresh() {
   if (busyLoading) return;
   const token = store.get(K_TOKEN);
   if (!token) {
-    $("banner").innerHTML = `<div class="banner">これはサンプルデータです。「設定」で読み取り専用トークンを入れると、実際の状態が表示されます。</div>`;
-    render(demoData(), {demo: true});
+    state = {data: demoData(), cards: demoCards(), demo: true, errs: []};
+    render();
     return;
   }
   busyLoading = true;
   $("meta").textContent = "読み込み中…";
-  const results = await Promise.allSettled(repos().map(r => loadRepo(r, token)));
+  const list = repos();
+  const [cardsRes, ...results] = await Promise.allSettled([loadCards(token), ...list.map(r => loadRepo(r, token))]);
   busyLoading = false;
-  const ok = results.filter(r => r.status === "fulfilled").map(r => r.value);
-  const errs = results.map((r, i) => r.status === "rejected" ? `${repos()[i]}: ${r.reason.message}` : null).filter(Boolean);
-  $("banner").innerHTML = errs.length ? `<div class="banner err">${errs.map(esc).join("<br>")}</div>` : "";
-  render(ok);
+  const errs = results.map((r, i) => r.status === "rejected" ? `${list[i]}: ${r.reason.message}` : null).filter(Boolean);
+  if (cardsRes.status === "rejected") errs.push(`役割カード（${cardsRepo()}）: ${cardsRes.reason.message}。担当モデルを出すには、トークンに ${cardsRepo()} の Contents: Read-only 権限が必要です`);
+  state = {data: results.filter(r => r.status === "fulfilled").map(r => r.value), cards: cardsRes.status === "fulfilled" ? cardsRes.value : {}, demo: false, errs};
+  render();
 }
 
 const dlg = $("settings");
@@ -529,6 +710,7 @@ $("openSettings").addEventListener("click", () => {
   $("token").value = "";
   $("token").placeholder = store.get(K_TOKEN) ? "保存済み（変えるときだけ入力）" : "github_pat_…";
   $("repos").value = repos().join("\n");
+  $("cardsRepo").value = cardsRepo();
   dlg.showModal();
 });
 $("cancel").addEventListener("click", () => dlg.close());
@@ -537,6 +719,7 @@ $("settingsForm").addEventListener("submit", () => {
   const tok = $("token").value.trim();
   if (tok) store.set(K_TOKEN, tok);
   store.set(K_REPOS, $("repos").value.trim());
+  store.set(K_CARDS, $("cardsRepo").value.trim());
   setTimeout(refresh, 0);
 });
 $("reload").addEventListener("click", refresh);
