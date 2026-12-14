@@ -57,11 +57,19 @@ header{justify-content:space-between;padding:25px 0 18px}
 /* スタジオ */
 .studio{border:1px solid #a6805359;border-radius:22px;overflow:hidden;background:var(--wall);box-shadow:var(--shadow)}
 .wall{width:100%;display:block;max-height:112px}
-.seats{display:flex;flex-wrap:wrap;justify-content:center;padding:0 10px;background:repeating-linear-gradient(90deg,#b4804412 0 2px,transparent 2px 48px)}
+.seats{display:flex;flex-wrap:wrap;justify-content:center;padding:0 10px;isolation:isolate;overflow:clip;background:repeating-linear-gradient(90deg,#b4804412 0 2px,transparent 2px 48px)}
 .seat{
-  flex:1 1 15%;min-width:0;max-width:25%;padding:4px 6px 14px;text-align:center;
+  flex:1 1 164px;min-width:0;max-width:max(25%,210px);padding:4px 6px 14px;text-align:center;
   display:flex;flex-direction:column;align-items:center;position:relative;
-  background:linear-gradient(transparent calc(100% - 112px),#90704d55 calc(100% - 112px) calc(100% - 106px),var(--floor) calc(100% - 106px));
+}
+/* 同じ段の席は下端が揃う。床と幅木は重なっても色が変わらないよう不透明にする。 */
+.seat::before{
+  content:"";position:absolute;inset:auto -100vw 0;height:106px;z-index:-1;pointer-events:none;
+  background:var(--floor);border-top:6px solid color-mix(in srgb,#90704d 33%,var(--wall));
+}
+/* 2段以上になる人数では、先頭の段に席が偏らないようにする */
+@media(min-width:1051px){
+  .seats:has(>:nth-child(8)) .seat{flex-basis:max(20%,164px)}
 }
 
 .seat:focus-visible,.repos a:focus-visible,.witem:focus-visible{outline-offset:-3px}
@@ -172,8 +180,6 @@ input,textarea{font-size:16px;width:100%;display:block;border-color:var(--muted)
   .tl a:hover,.repos a:hover{text-decoration-thickness:2px}
 }
 @media(max-width:1050px){
-  .seat{flex-basis:30%;max-width:33.333%}
-  .seats:has(>:nth-child(4):last-child) .seat{flex-basis:50%;max-width:50%}
   .stat{padding:12px;gap:8px}
   .witem{grid-template-columns:126px 1fr}
   .witem .sub{grid-column:2}
