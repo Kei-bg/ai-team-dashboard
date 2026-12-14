@@ -378,11 +378,12 @@ function reviewOf(it, repoData) {
   // 過去の判定で完了扱いにしたり、代行予定と決めつけたりしない
   let since, comments, partial = false;
   if (repoData && repoData.reviews) {
-    const rd = repoData.reviews[it.number] || {since: null, comments: null};
+    const rd = repoData.reviews[it.number] || {since: null, comments: [], partial: true};
     if (!rd.since) return {who, since: null, judged: false, proxy: false, late: false, unknown: true};
-    since = rd.since; comments = rd.comments; partial = rd.partial;
-    // 依頼時刻は分かったがコメントが取れなかった: 判定の有無だけ不明
-    if (!comments) return {who, since, judged: false, proxy: false, late: false, unknown: true};
+    since = rd.since; partial = rd.partial;
+    // PR ごとに取れたコメントに、リポジトリ全体で取得済みの同じ PR のコメントも合わせて判定を探す
+    const ids = new Set(rd.comments.map(c => c.id));
+    comments = rd.comments.concat((repoData.comments || []).filter(c => issueNum(c) === it.number && !ids.has(c.id)));
   } else {
     // サンプル表示: リポジトリ全体のイベント・コメントから探す
     const evs = (repoData ? repoData.events : []).filter(e => e.event === "labeled" && e.label && e.label.name === "ai:in-review" && e.issue && e.issue.number === it.number).map(e => e.created_at).sort();
@@ -460,8 +461,8 @@ async function ghOne(path, token) {
   if (!res.ok) throw new Error(apiErr(res.status));
   return res.json();
 }
-async function gh(path, token) {
-  const out = [];
+// out を渡すと、途中のページで失敗しても取れたページまでは out に残る
+async function gh(path, token, out = []) {
   for (let page = 1; page <= 3; page++) {
     const sep = path.includes("?") ? "&" : "?";
     const data = await ghOne(`${path}${sep}per_page=100&page=${page}`, token);
@@ -483,9 +484,9 @@ async function loadRepo(repo, token) {
   // 「最後に ai:in-review が付いた時刻」と「その後のコメント」を取り直す
   const reviews = {};
   await Promise.all(open.filter(it => isPR(it) && has(it, "ai:in-review")).map(async it => {
-    // since: 依頼時刻（取れなければ null）、comments: その後のコメント（取れなければ null）、
-    // partial: コメントが上限（300件）に達し、続きがあるかもしれない
-    const rd = {since: null, comments: null, partial: false};
+    // since: 依頼時刻（取れなければ null）、comments: その後のコメント（取れた分だけ）、
+    // partial: コメントが上限（300件）に達したか途中で取得に失敗し、取れていない分があるかもしれない
+    const rd = {since: null, comments: [], partial: false};
     reviews[it.number] = rd;
     try {
       const evs = await gh(`repos/${repo}/issues/${it.number}/events`, token);
@@ -495,9 +496,9 @@ async function loadRepo(repo, token) {
       rd.since = ls[ls.length - 1];
     } catch { return; }
     try {
-      rd.comments = await gh(`repos/${repo}/issues/${it.number}/comments?since=${rd.since}`, token);
+      await gh(`repos/${repo}/issues/${it.number}/comments?since=${rd.since}`, token, rd.comments);
       rd.partial = rd.comments.length >= 300;
-    } catch { rd.comments = null; }
+    } catch { rd.partial = true; }
   }));
   return {repo, open, closed: recent.filter(i => i.closed_at && i.closed_at >= since), events: events.filter(e => e.created_at >= since), comments, reviews};
 }
