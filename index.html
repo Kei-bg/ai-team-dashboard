@@ -6,172 +6,302 @@
 <title>AIチーム ダッシュボード</title>
 <meta name="description" content="GitHub のラベルから AI チームの状態（判断待ち・かんばん・役割ごとの作業・履歴）を表示する読み取り専用ダッシュボード">
 <style>
-:root{color-scheme:light dark;
-  --bg:light-dark(#ffffff,#0f1217);--panel:light-dark(#f4f5f7,#171b22);--line:light-dark(#dcdfe4,#2a303a);
-  --ink:light-dark(#10131a,#e8eaee);--sub:light-dark(#5a606b,#9aa1ad);
-  --red:light-dark(#c1121f,#ff6b74);--redbg:light-dark(#fbe9ea,#3a1418);
-  --blue:light-dark(#0b4f8a,#7fb6ea);--bluebg:light-dark(#e6eef6,#142436);
-  --green:light-dark(#1f7a3a,#6fd08f);--amber:light-dark(#8a5a00,#f0b64a)}
-*{box-sizing:border-box;min-width:0}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 system-ui,-apple-system,"Hiragino Sans","Noto Sans JP","Yu Gothic UI",sans-serif;overflow-x:clip}
-a{color:inherit}
-header{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;padding:16px clamp(16px,3vw,32px);border-bottom:1px solid var(--line);background:var(--bg)}
-h1{font-size:clamp(20px,3vw,26px);margin:0;line-height:1.2}
-.meta{color:var(--sub);font-size:13px}
-.tools{display:flex;gap:8px;align-items:center}
-button{font:inherit;font-size:15px;min-height:44px;padding:0 16px;border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer}
-button.primary{background:var(--blue);border-color:var(--blue);color:#fff}
-button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
-main{max-width:1400px;margin:0 auto;padding:16px clamp(16px,3vw,32px) 48px}
-.banner{padding:12px 16px;border-radius:8px;background:var(--bluebg);margin-bottom:16px;font-size:14px}
-.banner.err{background:var(--redbg);color:var(--red)}
-.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:12px;margin-bottom:24px}
-.stat{padding:12px 16px;border-radius:10px;background:var(--panel)}
-.stat b{display:block;font-size:32px;line-height:1.1}
-.stat span{font-size:13px;color:var(--sub)}
-.stat.hot{background:var(--redbg)}.stat.hot b{color:var(--red)}
-h2{font-size:20px;margin:32px 0 12px;display:flex;flex-wrap:wrap;gap:0 10px;align-items:baseline}
-h2 small{font-size:13px;color:var(--sub);font-weight:400;flex:1 1 220px}
-.wait{display:grid;gap:8px}
-.witem{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px;align-items:start;padding:12px 16px;border-radius:10px;border:1px solid var(--line);border-left:6px solid var(--red);text-decoration:none}
-.witem:hover,.card:hover{background:var(--panel)}
-.why{grid-row:span 2;font-size:13px;font-weight:700;color:var(--red);white-space:nowrap;padding-top:2px}
-.witem.soft{border-left-color:var(--amber)}.witem.soft .why{color:var(--amber)}
-.ttl{font-weight:600;overflow-wrap:anywhere}
-.sub{font-size:13px;color:var(--sub);overflow-wrap:anywhere}
-.empty{color:var(--sub);font-size:14px;padding:8px 0}
-.board{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(220px,1fr);align-items:start;gap:12px;overflow-x:auto;scroll-snap-type:x mandatory;padding-bottom:8px}
-.col{scroll-snap-align:start;background:var(--panel);border-radius:10px;padding:10px;display:flex;flex-direction:column;gap:8px}
-.col h3{font-size:14px;margin:2px 4px 4px;display:flex;justify-content:space-between}
-.col h3 span{color:var(--sub);font-weight:400}
-.col.alert h3{color:var(--red)}
-.card{display:block;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px 10px;text-decoration:none}
-.card .ttl{font-size:14px}
-.tags{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}
-.tag{font-size:12px;padding:1px 6px;border-radius:4px;background:var(--bluebg);color:var(--blue);white-space:nowrap}
-.tag.pr{background:transparent;border:1px solid var(--line);color:var(--sub)}
-.tag.ok{background:transparent;border:1px solid var(--green);color:var(--green)}
-.roles{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:12px}
-.role{border:1px solid var(--line);border-radius:10px;padding:12px 16px}
-.role h3{margin:0 0 8px;font-size:16px}
-.role ul{list-style:none;margin:0;padding:0;display:grid;gap:6px}
-.role li a{text-decoration:none}
-.st{font-size:12px;color:var(--blue);margin-right:6px;white-space:nowrap}
-.tl{list-style:none;margin:0;padding:0;border-left:2px solid var(--line);margin-left:6px}
-.tl li{position:relative;padding:0 0 14px 18px}
-.tl li::before{content:"";position:absolute;left:-7px;top:7px;width:12px;height:12px;border-radius:50%;background:var(--bg);border:2px solid var(--blue)}
-.tl li.k::before{border-color:var(--red);background:var(--red)}
-.tl .when{font-size:12px;color:var(--sub)}
-.tl .who{font-size:12px;font-weight:700;margin-right:6px}
-.tl a{text-decoration:none}
-.more{margin:4px 0 0 18px}
-.tl .body{font-size:13px;color:var(--sub);overflow-wrap:anywhere}
-dialog{border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--ink);width:min(560px,calc(100vw - 24px));padding:20px}
-dialog::backdrop{background:rgb(0 0 0/.4)}
-dialog h2{margin-top:0}
-label{display:block;font-weight:600;margin:12px 0 4px}
-input,textarea{width:100%;font:inherit;font-size:16px;padding:10px;border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--ink)}
-.help{font-size:13px;color:var(--sub);margin:4px 0}
-.row{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;margin-top:16px}
-@media (max-width:600px){.why{grid-row:auto}.witem{grid-template-columns:minmax(0,1fr)}.board{grid-auto-columns:85%}}
-@media (prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}
+:root{
+  color-scheme:light dark;
+  --bg:#f8f7f1;--paper:#fffefa;--ink:#203c3c;--muted:#516663;--line:#d8dfd9;
+  --accent:#12655e;--tint:#e0f1e9;--wash:#edf0ea;--hot:#a33020;--warm:#ffebe1;
+  --blue:#245bbb;--focus:#265ddd;--wall:#f8ebd3;--floor:#ebc698;--sky:#a8def0;
+  --shadow:0 3px 0 #293e3610;
+}
+@media(prefers-color-scheme:dark){
+  :root{
+    --bg:#142121;--paper:#203131;--ink:#f3f6ec;--muted:#bfd0cc;--line:#425855;
+    --accent:#93e4ce;--tint:#244b45;--wash:#293e3c;--hot:#ffb5a0;--warm:#512f29;
+    --focus:#ffdf86;--wall:#384c50;--floor:#604938;--sky:#557fa6;
+  }
+  .seat svg .zzz,.seat svg .puzzle,.seat svg .steam{stroke:#ffdf86}
+}
+*{box-sizing:border-box}
+body{margin:0 auto;padding:0 clamp(12px,3vw,42px) 64px;max-width:1300px;background:var(--bg);color:var(--ink);font:15px/1.6 system-ui,"Yu Gothic UI","Meiryo",sans-serif;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+h1,h2,h3,p,ul{margin:0}
+h1{font-size:clamp(20px,2vw,25px);line-height:1.35;letter-spacing:.035em}
+h2{display:flex;flex-wrap:wrap;gap:4px 16px;align-items:baseline;font-size:20px;margin:34px 0 14px}
+h2 small,.meta,.sub,.help,.empty,.when,.engs{font-size:13px;font-weight:450;color:var(--muted)}
+h3{font-size:16px}
+a{color:inherit;text-decoration:none}
+button,input,textarea{font:inherit;color:inherit;background:var(--paper);border:1px solid var(--line);border-radius:10px;padding:8px 14px}
+button,a,input,textarea{min-height:44px;transition:background-color .16s,border-color .16s,box-shadow .16s}
+button,a{cursor:pointer}
+button{font-weight:650;box-shadow:var(--shadow)}
+button:not([hidden]),.tools,.brand,header,.tabs,.tab,.legend,.legend>span,.tags,.row{display:flex;align-items:center;gap:8px}
+button:not([hidden]){justify-content:center;font-size:14px}
+button svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.primary{background:var(--blue);color:white;border-color:transparent}
+:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+header{justify-content:space-between;padding:25px 0 18px}
+.brand{gap:12px}
+.brand svg,.legend svg{flex:none}
+.tabs{flex-wrap:wrap;gap:4px;border-bottom:1px solid var(--line);padding-bottom:8px}
+.tab{font-weight:600;color:var(--muted);padding:6px 16px;border-radius:10px;justify-content:center;max-width:100%}
+.tab.on{background:var(--ink);color:var(--bg)}
+.missing{text-decoration:line-through}
+.banner{font-size:13px;color:var(--muted);padding:10px 0 0}
+.err,.hotnum,#clearToken,.attention{color:var(--hot)}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:18px 0}
+.stat,.scroll,.role,.card,.wait,.tl,dialog{background:var(--paper);border:1px solid var(--line);border-radius:16px;box-shadow:var(--shadow)}
+.stat{display:flex;align-items:center;gap:14px;padding:14px 20px;font-weight:650;font-size:14px}
+.stat b{font-size:32px;line-height:1.25;color:var(--accent)}
+.stat.hot{background:var(--warm);border-color:color-mix(in srgb,var(--hot) 36%,var(--warm));color:var(--hot)}
+.hot b{color:inherit}
+.stat span{line-height:1.45}
+/* スタジオ */
+.studio{border:1px solid #a6805359;border-radius:22px;overflow:hidden;background:var(--wall);box-shadow:var(--shadow)}
+.wall{width:100%;display:block;max-height:112px}
+.seats{display:flex;flex-wrap:wrap;justify-content:center;padding:0 10px;background:repeating-linear-gradient(90deg,#b4804412 0 2px,transparent 2px 48px)}
+.seat{
+  flex:1 1 15%;min-width:0;max-width:25%;padding:4px 6px 14px;text-align:center;
+  display:flex;flex-direction:column;align-items:center;position:relative;
+  background:linear-gradient(transparent calc(100% - 112px),#90704d55 calc(100% - 112px) calc(100% - 106px),var(--floor) calc(100% - 106px));
+}
 
-.scroll{overflow-x:auto}
-.tabs{display:flex;gap:4px;overflow-x:auto;scrollbar-width:none;padding:0 clamp(16px,3vw,32px);border-bottom:1px solid var(--line);background:var(--bg);position:sticky;top:0;z-index:5}
-.tab{flex:none;display:flex;align-items:center;min-height:44px;padding:0 14px;text-decoration:none;color:var(--sub);border-bottom:3px solid transparent;font-weight:600}
-.tab.on{color:var(--ink);border-bottom-color:var(--blue)}
-.tab.missing{text-decoration:line-through}
-table.repos{width:100%;border-collapse:collapse;font-size:15px}
-.repos th,.repos td{padding:10px 12px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
-.repos th:first-child,.repos td:first-child{text-align:left}
-.repos th{font-size:13px;color:var(--sub);font-weight:600}
-.repos td a{color:var(--blue)}
-.hotnum{color:var(--red);font-weight:700}
-.tag.eng{background:var(--ink);color:var(--bg)}
-.tag.eng.guess{background:transparent;color:var(--sub);border:1px dashed var(--sub)}
-.engs{font-size:13px;margin:-4px 0 8px}
-.model{font-size:12px;color:var(--sub)}
-.legend{display:flex;flex-wrap:wrap;gap:6px 16px;align-items:center;margin:8px 8px 0;font-size:13px;font-weight:600}
-.legend span{display:flex;align-items:center;gap:4px}
-.legend .sub{font-weight:400}
-/* ---------- AIチームの部屋 ---------- */
-.room{margin:0 0 24px;border-radius:12px;overflow:hidden;background:var(--wall);padding:12px 8px 8px}
-:root{--wall:light-dark(#e9eef5,#1a2230);--floor:light-dark(#c9b79c,#3a3226);--skin:#f2c9a0;--deskc:light-dark(#8a6a48,#6b5238)}
-.seats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}
-.seat{display:flex;flex-direction:column;align-items:center;text-decoration:none;color:var(--ink);border-radius:10px;padding:4px;min-height:44px}
-.seat:hover{background:rgb(255 255 255/.25)}
-.bubble{background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:4px 8px;font-size:12px;line-height:1.4;max-width:100%;height:calc(2.8em + 10px);display:flex;align-items:center;justify-content:center;text-align:center}
-.bubble span{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
-.seat svg{width:100%;max-width:170px;height:auto;display:block;overflow:visible}
-.who2{font-size:13px;font-weight:700;margin-top:4px}
-.who2 small{font-weight:400;color:var(--sub);margin-left:4px}
-.c .eye-c,.c .zzz,.c .arm-up,.c .paper,.c .pen{display:none}
-.c .arm,.c .head,.c .arm-up,.c .zzz,.c .pen,.c .paper{transform-box:fill-box}
-.c .arm{transform-origin:50% 0}
-.c.typing .arm-l{animation:type .35s ease-in-out infinite}
-.c.typing .arm-r{animation:type .35s ease-in-out infinite .17s}
-@keyframes type{50%{transform:translateY(-3px)}}
-.c.reading .paper,.c.writing .paper{display:inline}
-.c.reading .head{transform-origin:50% 100%;animation:read 3s ease-in-out infinite}
-@keyframes read{0%,100%{transform:rotate(-4deg)}50%{transform:rotate(5deg)}}
-.c.writing .pen{display:inline;animation:write 1.1s ease-in-out infinite}
-.c.writing .arm-r{animation:write 1.1s ease-in-out infinite}
-@keyframes write{25%{transform:translate(4px,-1px)}50%{transform:translate(8px,0)}75%{transform:translate(3px,1px)}}
-.c.scratch .arm-r{display:none}
-.c.scratch .arm-up{display:inline;transform-origin:0 100%;animation:scratch .4s ease-in-out infinite}
-@keyframes scratch{50%{transform:rotate(-12deg)}}
-.c.scratch .head{transform-origin:50% 100%;animation:read 1.6s ease-in-out infinite}
-.c.sleep .eye-o{display:none}.c.sleep .eye-c{display:inline}
-.c.sleep .head{transform-origin:50% 100%;animation:nod 3s ease-in-out infinite}
-@keyframes nod{0%,100%{transform:rotate(0)}50%{transform:rotate(14deg) translateY(2px)}}
-.c.sleep .zzz{display:inline;animation:zzz 3s linear infinite}
-@keyframes zzz{0%{opacity:0;transform:translate(0,0)}30%{opacity:1}100%{opacity:0;transform:translate(10px,-18px)}}
-.c .screen{fill:light-dark(#cfe3f7,#1e3550)}
-.c.typing .screen{animation:screen 1.2s steps(2) infinite}
-@keyframes screen{50%{fill:light-dark(#e3f0fb,#2a4a6e)}}
-.kei .glow{display:none}
-.kei.alarm .glow{display:inline;animation:glow 1s ease-in-out infinite}
-@keyframes glow{50%{opacity:.25}}
-@media (max-width:600px){.seats{grid-template-columns:repeat(2,minmax(0,1fr))}.seat svg{max-width:140px}}
-@media (prefers-reduced-motion:reduce){.room *{animation:none!important}}
-
+.seat:focus-visible,.repos a:focus-visible,.witem:focus-visible{outline-offset:-3px}
+.seat>svg{width:100%;max-width:196px;margin:auto 0 0;display:block}
+.bubble{width:100%;background:var(--paper);border-radius:14px;box-shadow:0 2px 0 #50311926;position:relative;padding:8px 10px;display:grid;align-items:center;min-height:56px;font-size:13px;line-height:1.5;margin-bottom:9px;text-align:left;text-wrap:balance}
+.bubble:after{content:"";position:absolute;bottom:-6px;left:calc(50% - 7px);border:7px solid transparent;border-bottom:0;border-top-color:var(--paper)}
+.bubble span{min-width:0;line-break:strict;word-break:auto-phrase;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.sleep .bubble,.kei .bubble{text-align:center;font-weight:700}
+.sleep .bubble{color:var(--muted);letter-spacing:2px}
+.kei.reading .bubble{background:#a63423;color:white}
+.kei.reading .bubble:after{border-top-color:#a63423}
+.who2,.model{width:100%;background:var(--paper);font-weight:700;font-size:14px;line-height:1.45}
+.who2{padding:7px 3px 0;border-radius:11px 11px 0 0}
+.who2 small{font-size:12px;color:var(--accent);margin-left:6px;display:inline-block}
+.model{font-size:13px;color:var(--muted);font-weight:500;border-radius:0 0 11px 11px;padding:1px 3px 6px}
+.kei .who2{border-radius:11px;min-height:53px;display:grid;place-items:center;padding:6px}
+.kei.reading .who2{color:var(--hot);background:var(--warm)}
+.legend{background:var(--paper);flex-wrap:wrap;gap:6px 18px;padding:9px 20px;font-size:13px;font-weight:650}
+.legend>span{gap:4px}
+.legend .sub{margin-left:auto}
+/* ポーズは動きを止めても残す */
+.closed,.yawn,.zzz,.document,.hold,.scribe,.scratching,.puzzle,
+.sleep .eyes,.sleep .smile,.reading .rest,.writing .right,.scratch .right{display:none}
+.sleep :is(.closed,.yawn,.zzz),.reading :is(.document,.hold),.writing .scribe,.scratch :is(.scratching,.puzzle){display:inline}
+.typing .palette .right{display:none}
+.typing .palette .scribe{display:inline}
+.head{transform-origin:80px 64px;animation:sway 4s ease-in-out infinite}
+.torso{transform-origin:80px 90px;animation:breathe 3s ease-in-out infinite}
+.seat .eyes{transform-origin:80px 46px;animation:blink 4.7s infinite}
+.seat:nth-child(even) :is(.eyes,.head,.torso){animation-delay:-1.7s}
+.seat:nth-child(3n) :is(.eyes,.head,.torso){animation-delay:-3.1s}
+.sleep .head{transform:translate(-5px,10px) rotate(-19deg);animation:nap 4.4s ease-in-out infinite}
+.zzz,.steam{animation:float 2.6s ease-in-out infinite}
+.reading .head{transform:translateY(3px) rotate(6deg);animation:scan 3s ease-in-out infinite}
+.reading .eyes{translate:0 2px}
+.writing .head{transform:rotate(-9deg);animation:none}
+.scratch .head{transform:rotate(10deg);animation:none}
+.typing .left,.typing .right{animation:tap .32s ease-in-out infinite alternate}
+.typing .left{--tap:-10deg}
+.typing .right{--tap:10deg;animation-direction:alternate-reverse}
+.typing .palette .left{animation:none}
+.scribe{animation:write .65s ease-in-out infinite alternate}
+.scratching{animation:scratch .36s ease-in-out infinite alternate}
+.alarm .glow{animation:ring 1.2s ease-in-out infinite;transform-box:fill-box;transform-origin:center}
+@keyframes blink{0%,45%,49%,100%{transform:scaleY(1)}47%{transform:scaleY(.07)}}
+@keyframes sway{50%{transform:translateY(1px) rotate(-4deg)}}
+@keyframes breathe{50%{transform:scale(1.025,1.06)}}
+@keyframes tap{to{transform:rotate(var(--tap))}}
+@keyframes write{30%{transform:rotate(9deg)}60%{transform:rotate(4deg)}100%{transform:rotate(15deg)}}
+@keyframes scan{50%{transform:translate(-2px,4px) rotate(-5deg)}}
+@keyframes scratch{to{transform:rotate(8deg)}}
+@keyframes nap{50%{transform:translate(-5px,13px) rotate(-23deg)}}
+@keyframes float{50%{transform:translateY(-6px);opacity:.65}}
+@keyframes ring{50%{transform:scale(1.13) rotate(8deg)}}
+/* 判断待ちと一覧 */
+.wait{overflow:hidden}
+.witem{display:grid;align-items:center;grid-template-columns:130px 1fr auto;gap:6px 16px;padding:15px 18px}
+.witem+.witem,.role li+li,.tl li+li,td{border-top:1px solid var(--line)}
+.why,.tag,.st,.who,.col h3 span{display:inline-block;font-size:13px;line-height:1.6;font-weight:650;background:var(--wash);padding:3px 9px;border-radius:7px}
+.why,.alert h3 span,.k .who{color:var(--hot);background:var(--warm);text-align:center}
+.soft .why,.st,.ok,.who{background:var(--tint);color:var(--accent)}
+.ttl{font-weight:650}
+.empty{padding:16px}
+.scroll,.board{overflow-x:auto;overscroll-behavior-inline:contain}
+table{border-collapse:collapse;width:100%;text-align:center;min-width:680px}
+th{font-size:14px;background:var(--wash);color:var(--muted);padding:12px 6px}
+td{padding:4px 6px}
+th:first-child,td:first-child{text-align:left;padding-left:18px;width:30%}
+.repos a,.tl a{display:inline-flex;align-items:center;color:var(--accent);text-decoration:underline;text-underline-offset:4px;max-width:100%}
+.hotnum{font-weight:800;background:var(--warm)}
+.board{display:flex;align-items:flex-start;gap:12px;padding:2px 1px 14px;scroll-snap-type:x proximity}
+.col{flex:0 0 min(280px,92%);min-width:0;background:var(--wash);border-radius:16px;padding:12px;scroll-snap-align:start}
+.col h3,.role h3{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.col h3 span{background:var(--paper)}
+.col.alert{box-shadow:inset 0 4px var(--hot)}
+.alert h3{color:var(--hot)}
+.card{display:block;padding:13px;margin-top:10px;border-radius:11px}
+.tags{flex-wrap:wrap;gap:5px;margin-top:12px}
+.tag{font-size:12px;padding:3px 6px}
+.eng{background:var(--tint);color:var(--accent)}
+.guess{outline:1px dashed var(--accent);outline-offset:-1px}
+.roles{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,410px),1fr));gap:14px;align-items:start}
+.role{padding:18px}
+.engs{margin:6px 0}
+ul{list-style:none;padding:0}
+.role a{display:block;padding:10px 0}
+.st,.who{margin-right:6px}
+.tl{padding:4px 20px}
+.tl li{position:relative;padding:12px 0 12px 24px}
+.tl li:before{content:"";position:absolute;top:18px;left:0;width:10px;height:10px;border-radius:50%;background:var(--accent)}
+.tl .k:before{background:var(--hot)}
+.tl .body{font-size:14px;color:var(--muted);white-space:pre-wrap;background:var(--wash);padding:12px;border-radius:9px}
+.more{margin:16px auto}
+dialog{color:var(--ink);width:min(560px,94vw);max-width:94vw;max-height:90dvh;padding:clamp(14px,4vw,28px)}
+dialog::backdrop{background:#0c2022a8}
+dialog h2{margin:0}
+label{display:flex;min-height:44px;align-items:center;font-weight:650;margin-top:10px}
+input,textarea{font-size:16px;width:100%;display:block;border-color:var(--muted);resize:vertical}
+::placeholder{color:var(--muted);opacity:1}
+.help{margin-top:9px}
+.row{margin-top:22px;flex-wrap:wrap}
+#clearToken{margin-right:auto}
+@media(hover:hover){
+  button:hover,.card:hover{border-color:var(--accent);box-shadow:0 3px 0 var(--accent)}
+  .primary:hover{background:#184795}
+  .tab:not(.on):hover,.witem:hover,.role a:hover,.repos tbody tr:hover{background:var(--tint)}
+  .seat[href]:hover .bubble{box-shadow:0 0 0 2px var(--accent)}
+  .tl a:hover,.repos a:hover{text-decoration-thickness:2px}
+}
+@media(max-width:1050px){
+  .seat{flex-basis:30%;max-width:33.333%}
+  .seats:has(>:nth-child(4):last-child) .seat{flex-basis:50%;max-width:50%}
+  .stat{padding:12px;gap:8px}
+  .witem{grid-template-columns:126px 1fr}
+  .witem .sub{grid-column:2}
+}
+@media(max-width:760px){
+  .stats{grid-template-columns:repeat(2,1fr);gap:8px}
+  .stat{font-size:13px}
+  .stat b{font-size:26px}
+  .legend .sub{width:100%}
+  .wall{width:145%;margin-left:-22.5%}
+  table{min-width:0;table-layout:fixed;font-size:14px}
+  th,td{padding:4px 1px}
+  th{font-size:12px;line-height:1.4;padding-block:10px}
+  th span{display:block}
+  th:first-child,td:first-child{width:29%;padding-left:7px;font-size:12px}
+  th:nth-child(4){width:19%}
+  th:last-child{width:17%}
+}
+@media(max-width:600px){
+  header{padding:16px 0 32px;position:relative;gap:4px}
+  .brand{gap:6px}
+  .brand svg{width:32px;height:32px}
+  .brand .meta{position:absolute;bottom:6px;left:0;font-size:12px;max-width:100%;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+  h1{font-size:17px}
+  .tools{gap:5px}
+  .tools button{padding:6px 9px}
+  .tools svg{display:none}
+  .tabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+  .tab{font-size:13px;padding:5px;text-align:center;background:var(--wash)}
+  .banner,.legend .sub{font-size:12px}
+  .stats{margin:12px 0}
+  .stat span{text-wrap:balance;line-break:strict}
+  .stat{font-size:12px;padding:9px;gap:7px;border-radius:12px}
+  .stat b{font-size:24px}
+  .studio{border-radius:16px}
+  .wall{width:185%;margin-left:-42.5%}
+  .seats{padding:0 4px}
+  .seat{flex-basis:50%;max-width:50%;padding:5px 4px 12px}
+  .seat:last-child:nth-child(odd){max-width:100%}
+  .seat:last-child:nth-child(odd)>svg{max-width:min(50%,196px)}
+  .seat:last-child:nth-child(odd) .bubble{max-width:260px}
+  .bubble{font-size:12px;min-height:48px;padding:6px 8px}
+  .legend{padding:10px;gap:6px 12px}
+  .witem{grid-template-columns:1fr;padding:14px}
+  .why{justify-self:start}
+  .witem .sub{grid-column:1}
+  h2{font-size:18px;margin:26px 0 10px}
+  h2 small{width:100%}
+  .role{padding:13px}
+  .tl{padding:0 12px}
+  .tl li{padding-left:17px}
+  .row button{flex:1 0 100%}
+}
+@media(prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}
+}
 </style>
 </head>
 <body>
 <header>
-  <div>
-    <h1>AIチーム ダッシュボード</h1>
-    <div class="meta" id="meta">読み込み中…</div>
+  <div class="brand">
+    <svg width="46" height="46" viewBox="0 0 48 48" aria-hidden="true">
+      <rect width="48" height="48" rx="14" fill="#185956"/>
+      <path fill="#ffdf94" d="M9 22 24 10l15 12v15H9z"/>
+      <path d="M7 22 24 9l17 13" fill="none" stroke="white" stroke-width="3" stroke-linecap="round"/>
+      <path d="M15 24h6v6h-6zm11 0h7v13h-7z" fill="#185956"/>
+    </svg>
+    <div><h1>AIチームの部屋</h1><div class="meta" id="meta" aria-live="polite">読み込み中…</div></div>
   </div>
   <div class="tools">
-    <button id="reload" type="button">更新</button>
-    <button id="openSettings" type="button">設定</button>
+    <button id="reload" type="button" class="primary"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10a8 8 0 1 0 0 5M20 4v6h-6"/></svg>更新</button>
+    <button id="openSettings" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h4m6 0h8M3 17h8m6 0h4"/><circle cx="10" cy="7" r="3"/><circle cx="14" cy="17" r="3"/></svg>設定</button>
   </div>
 </header>
-<nav class="tabs scroll" id="tabs" aria-label="表示の切り替え"></nav>
+<nav class="tabs" id="tabs" aria-label="表示の切り替え"></nav>
 <main>
   <div id="banner"></div>
-  <section class="room" id="room" aria-label="AIチームの部屋"></section>
   <div class="stats" id="stats"></div>
-
+  <section class="studio" aria-label="AIチームの部屋">
+    <svg class="wall" viewBox="0 0 1000 94" aria-hidden="true">
+      <!-- 本棚とつる植物 -->
+      <g stroke="#674f43" stroke-width="2" stroke-linejoin="round">
+        <path fill="#c18c60" d="M30 62h175v7H30zM45 69h7v10h-7zm137 0h7v10h-7z"/>
+        <path fill="#54938b" d="M48 27h12v35H48z"/><path fill="#ed9767" d="M60 32h10v30H60z"/>
+        <path fill="#ffd069" d="m71 31 10-3 10 31-10 3z"/>
+        <path stroke="white" d="M51 34h6m-6 20h6m6-15h4"/>
+        <path fill="#fff8de" d="M104 20h39v42h-39z"/><circle cx="124" cy="39" r="11" fill="#ed9166" stroke="none"/>
+        <path fill="#eb9f73" d="M158 40h32l-4 22h-24z"/>
+        <path fill="#448977" stroke="#30675b" d="M174 40Q145 35 151 19q17 1 23 21-14-33 5-33 10 4-2 32 14-30 27-19 3 12-27 21Q216 30 216 76q-14-3-10-18-19 11-15-4l9-7z"/>
+        <!-- 窓 -->
+        <g fill="#fff9e9" stroke="#ae825f" stroke-width="3">
+          <path d="M306-5h128v75H306zm260 0h128v75H566z"/>
+          <path fill="var(--sky)" d="M313-5h114v68H313zm260 0h114v68H573z"/>
+          <path fill="#fff" stroke="none" d="M320 29q2-10 12-9 13-22 27 0 12-3 14 9zm293-3q5-11 16-8 12-20 24 1 14-1 15 7z"/>
+          <circle cx="403" cy="18" r="10" fill="#ffdb83" stroke="none"/>
+          <path fill="#83bca3" stroke="none" d="M313 40q26-8 55 10l59-19v32H313zm260-6 56 18q32-18 58-11v22H573z"/>
+          <path fill="#539686" stroke="none" d="M313 63q44-9 62-7t52-11v18zm260 0V48q41 15 70 7t44-2v10z"/>
+          <path stroke="#fff9e9" stroke-width="5" d="M370 0v65M630 0v65M313 35h114m146 0h114"/>
+          <path fill="#dbab74" d="M299 69h142v6H299zm260 0h142v6H559z"/>
+        </g>
+        <circle cx="500" cy="39" r="26" fill="#397d77"/><circle cx="500" cy="39" r="21" fill="#fff9e9"/>
+        <path d="M489 33l11 6 9-13" stroke-width="3" fill="none" stroke-linecap="round"/>
+        <!-- ペンダントライトと掲示板 -->
+        <path d="M250 0v28m500-28v28"/><path fill="#ffdc85" d="M240 45a10 10 0 0 0 20 0zm500 0a10 10 0 0 0 20 0z"/>
+        <path fill="#41837c" d="M228 45q22-42 44 0zm500 0q22-42 44 0z"/>
+        <rect x="800" y="12" width="162" height="62" rx="5" fill="#c99364"/>
+        <rect x="805" y="17" width="152" height="52" rx="3" fill="#edc391" stroke="none"/>
+        <g transform="rotate(-7 833 44)"><path fill="#fffaf1" stroke="none" d="M815 25h36v37h-36z"/><path fill="#659e96" stroke="none" d="M818 55l12-18 7 11 5-6 6 13z"/><circle cx="833" cy="27" r="3" fill="#ef785e"/></g>
+        <path fill="#ffe981" stroke="none" d="m863 29 28 4-4 27-28-4z"/><path fill="#fff" stroke="none" d="M901 24h42v36h-42z"/>
+        <path d="M907 35h29m-29 7h22m-22 7h26" stroke="#86aaa6"/><circle cx="922" cy="25" r="3" fill="#ed805d"/>
+      </g>
+    </svg>
+    <div class="room" id="room"></div>
+  </section>
+  <h2 class="attention">Kei さんの判断待ち <small>AIが停止中の案件を先に表示。すり合わせ中の案件は判断待ちの件数に含みません。</small></h2>
+  <div class="wait" id="wait"></div>
   <section id="summarySec">
-    <h2>リポジトリごと <small>名前を押すと、そのリポジトリだけの画面に切り替わります</small></h2>
-    <div class="scroll"><table class="repos">
-      <thead><tr><th>リポジトリ</th><th>判断待ち</th><th>作業中</th><th>レビュー中</th><th>着手待ち</th><th>完了（7日）</th></tr></thead>
+    <h2>リポジトリ別の状況 <small>名前を選ぶと個別の画面に切り替わります</small></h2>
+    <div class="scroll" tabindex="0" role="region" aria-label="リポジトリごとの件数"><table class="repos">
+      <thead><tr><th>リポジトリ</th><th>判断<span>待ち</span></th><th>作業<span>中</span></th><th>レビュー<span>中</span></th><th>着手<span>待ち</span></th><th>完了<span>(7日)</span></th></tr></thead>
       <tbody id="repoRows"></tbody>
     </table></div>
   </section>
-
-  <h2>Kei さんの判断待ち <small>上から順に見てください</small></h2>
-  <div class="wait" id="wait"></div>
-
-  <h2>かんばん <small>状態ラベルごと（team/rules.md のラベル定義）</small></h2>
-  <div class="board" id="board"></div>
-
-  <h2>役割ごとの担当 <small>担当モデルは ai-team の役割カードから。件ごとのモデルは署名から（「?」は推定）</small></h2>
+  <h2>かんばん <small>左右にスクロールしてほかの状態を確認できます</small></h2>
+  <div class="board" id="board" tabindex="0" role="region" aria-label="状態別の案件"></div>
+  <h2>役割ごとの担当 <small>担当は役割カード、案件ごとのモデルは署名に基づきます。「?」は推定です。</small></h2>
   <div class="roles" id="roles"></div>
-
-  <h2>履歴 <small>直近7日。「誰が」は署名から。署名が無いものは「?」つきの推定です</small></h2>
+  <h2>履歴 <small>直近7日間の動きです。署名がない場合は推定した担当者に「?」が付きます。</small></h2>
   <ul class="tl" id="history"></ul>
   <button type="button" class="more" id="more" hidden>もっと見る</button>
 </main>
@@ -392,63 +522,117 @@ function buildHistory(r) {
 // 見た目はモデル（エンジン）ごと、机の上の道具は役割ごとに変わる。
 // 状態クラス: typing（打鍵）/ reading（読む）/ writing（書く）/ scratch（頭をかく）/ sleep（居眠り）
 const ART = {
-  // モデルごとの見た目（各社のロゴは使わない、オリジナルの人物）
   looks: {
-    claude: {shirt: "#c8643b", hair: "#5a3a22", acc: "glasses"},
-    codex: {shirt: "#22303c", hair: "#1c1c1c", acc: "headphones"},
-    openai: {shirt: "#22303c", hair: "#1c1c1c", acc: "headphones"},
-    gemini: {shirt: "#3b6fd8", hair: "#2b2118", acc: "band"},
-    kei: {shirt: "#3d4451", hair: "#14110f", acc: ""},
-    other: {shirt: "#6b4fa0", hair: "#4a2f1b", acc: ""}
+    claude: {shirt:"#ce6038", hair:"#733e2e", skin:"#ffd6ab", width:19, acc:"glasses"},
+    codex: {shirt:"#347c89", hair:"#243652", skin:"#efb080", width:23, acc:"headphones"},
+    get openai() { return this.codex; },
+    gemini: {shirt:"#9162af", hair:"#452c52", skin:"#b96f4b", width:16, acc:"buns"},
+    other: {shirt:"#508063", hair:"#523934", skin:"#ffca97", width:22, acc:"beanie"},
+    kei: {shirt:"#374d72", hair:"#312d39", skin:"#ffcfaa", width:20, acc:"collar"}
   },
+  // 頭部は凡例と共用。中心 (80, 43)
   accessory(kind) {
-    if (kind === "glasses") return `<g fill="none" stroke="#3a2a20" stroke-width="1.6"><circle cx="74" cy="42" r="4.5"/><circle cx="86" cy="42" r="4.5"/><path d="M78.5 42h3"/></g>`;
-    if (kind === "headphones") return `<path d="M62 42 Q62 18 80 18 Q98 18 98 42" fill="none" stroke="#19a3a3" stroke-width="3.5"/><rect x="58" y="37" width="7" height="12" rx="3" fill="#19a3a3"/><rect x="95" y="37" width="7" height="12" rx="3" fill="#19a3a3"/>`;
-    if (kind === "band") return `<path d="M64 31 Q80 22 96 31" fill="none" stroke="#8ab4ff" stroke-width="3.5" stroke-linecap="round"/>`;
-    return "";
+    const L = Object.values(ART.looks).find(l => l.acc === kind) || ART.looks.other;
+    const styles = {
+      glasses: [
+        '<path d="M54 47Q44 33 54 27Q52 15 66 15Q73 4 85 12Q100 7 104 22Q117 29 105 49Z"/>',
+        '<path d="M54 45Q49 27 64 21L94 18Q109 22 105 46L98 31Q90 39 83 29Q70 40 66 30Z"/><path stroke="#ab6644" fill="none" stroke-width="4" d="M60 24q2-7 9-5m6-2q5-5 10 0"/>',
+        '<g fill="none" stroke-width="2.6"><circle cx="69" cy="46" r="8"/><circle cx="91" cy="46" r="8"/><path d="M77 45q3-3 6 0M56 43l5 2m38 0 5-2"/></g>'
+      ],
+      headphones: [
+        '<path d="M54 50V24L48 18L68 19L64 9L82 16L93 9L94 17Q111 19 105 51Z"/>',
+        '<path d="M54 48V28L74 18H96L106 27L104 50L96 32L86 38L88 30L69 38L72 30L62 34Z"/><path fill="#465879" stroke="none" d="M62 25L78 21L71 27L85 24L70 31Z"/>',
+        '<path d="M52 43C48 1 112 1 108 43" stroke="#182b42" stroke-width="7" fill="none"/><path d="M52 39C50 3 110 3 108 39" stroke="#73d6d0" stroke-width="3" fill="none"/><g fill="#64ccc5" stroke-width="3"><rect x="47" y="36" width="12" height="21" rx="5"/><rect x="101" y="36" width="12" height="21" rx="5"/></g>'
+      ],
+      buns: [
+        '<circle cx="56" cy="19" r="15"/><circle cx="104" cy="19" r="15"/><path d="M50 57Q46 9 80 12Q114 9 110 57L103 69H57Z"/>',
+        '<path d="M54 47Q49 16 80 15Q111 16 106 47L99 34Q79 36 72 25Q70 35 60 36Z"/><path fill="none" stroke="#765079" stroke-width="4" d="M48 17q1-6 8-6m45 0q7-2 10 5"/>',
+        '<path d="M54 29l11-11m30 0 11 11" stroke="#ffcc62" stroke-width="5"/><g fill="#ffe99a"><circle cx="56" cy="54" r="4"/><circle cx="104" cy="54" r="4"/></g>'
+      ],
+      beanie: [
+        '<path d="M51 60L48 42Q50 13 82 15Q112 16 109 44L112 64L99 61L91 68H66L49 66Z"/>',
+        '<path d="M53 46L54 26H107L104 46L94 34L87 39L87 33L76 38L78 33L62 36Z"/>',
+        '<path fill="#e79c37" d="M53 30Q52 8 74 9Q97 7 107 30Z"/><circle fill="#ffce62" cx="72" cy="9" r="7"/><rect x="49" y="23" width="62" height="12" rx="5" fill="#ffcb62"/><path stroke="#ba7638" d="M57 26v6m7-6v6m7-6v6m7-6v6m7-6v6m7-6v6m7-6v6"/>'
+      ],
+      collar: [
+        '<path d="M55 49Q42 15 79 11Q90 9 94 16Q111 17 105 48Z"/>',
+        '<path d="M55 47L52 31Q56 10 87 14L93 18Q107 18 105 46Q96 41 92 25Q86 39 64 39L72 32L60 37Z"/><path fill="none" stroke="#595462" stroke-width="4" d="M60 29Q66 19 81 19"/>',
+        '<path d="M65 40l8-1m14 0 8 1" stroke-width="2.6"/><path d="M97 29l6-3m-4 8 6-3" stroke="#ffcb62" stroke-width="3"/>'
+      ]
+    };
+    const [back, fringe, detail] = styles[L.acc];
+    return `<g fill="${L.hair}" stroke="#352b36" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      ${back}
+      <g fill="${L.skin}"><circle cx="56" cy="47" r="6"/><circle cx="104" cy="47" r="6"/>
+      <path d="M56 41Q56 20 80 20T104 41V46Q104 66 80 66T56 46Z"/></g>
+      ${fringe}
+      <path stroke="#df715c" opacity=".62" stroke-width="4" d="M62 54h5m26 0h5"/>
+      <g class="eyes" fill="#302631" stroke="none"><ellipse cx="69" cy="46" rx="2.7" ry="3.8"/><ellipse cx="91" cy="46" rx="2.7" ry="3.8"/></g>
+      <path class="closed" fill="none" d="M65 46q4 4 8 0m14 0q4 4 8 0"/>
+      <path class="smile" fill="none" d="M76 56q4 4 8 0"/>
+      <ellipse class="yawn" fill="#854441" cx="80" cy="57" rx="3" ry="3.5"/>
+      ${detail}
+    </g>`;
   },
-  // viewBox 0 0 160 130。机・椅子・体・頭・腕を描く
   character(engine, tool, extra = "") {
-    const L = ART.looks[engine] || ART.looks.other, c = L.shirt;
-    const laptop = `<rect x="58" y="70" width="44" height="28" rx="3" fill="#2d333b"/><rect class="screen" x="61" y="73" width="38" height="22" rx="2"/><rect x="52" y="97" width="56" height="4" rx="2" fill="#57606a"/>`;
-    const papers = `<rect x="50" y="94" width="34" height="6" fill="#fff" stroke="#c8ccd2"/><rect x="88" y="92" width="22" height="8" fill="#fff" stroke="#c8ccd2"/>`;
-    const palette = `<rect x="52" y="92" width="30" height="8" rx="2" fill="#fff" stroke="#c8ccd2"/><circle cx="58" cy="96" r="2" fill="#e5484d"/><circle cx="65" cy="96" r="2" fill="#f5a524"/><circle cx="72" cy="96" r="2" fill="#30a46c"/><circle cx="79" cy="96" r="2" fill="#3e63dd"/>${`<rect x="88" y="90" width="22" height="10" fill="#fff" stroke="#c8ccd2"/>`}`;
-    const tools = {laptop, papers, palette};
-    return `<svg viewBox="0 0 160 130" role="img" aria-hidden="true">
-      <rect x="-12" y="106" width="184" height="24" fill="var(--floor)"/>
-      <rect x="62" y="44" width="36" height="58" rx="8" fill="#555c66"/>
-      <g class="body"><rect x="58" y="54" width="44" height="40" rx="12" fill="${c}"/></g>
-      <g class="head">
-        <circle cx="80" cy="40" r="17" fill="var(--skin)"/>
-        <path d="M63 38 Q64 20 80 21 Q97 20 97 38 Q92 28 80 29 Q68 28 63 38Z" fill="${L.hair}"/>
-        <g class="eye-o" fill="#222"><circle cx="74" cy="42" r="2"/><circle cx="86" cy="42" r="2"/></g>
-        <g class="eye-c" stroke="#222" stroke-width="1.6" stroke-linecap="round"><path d="M71 43h6M83 43h6"/></g>
-        <path d="M76 49 Q80 51 84 49" stroke="#a0522d" stroke-width="1.4" fill="none" stroke-linecap="round"/>
-        ${ART.accessory(L.acc)}
-      </g>
-      <text class="zzz" x="100" y="22" font-size="14" font-weight="700" fill="var(--blue)">Z<tspan font-size="10" dy="-6">z</tspan></text>
-      <rect class="arm arm-l" x="56" y="62" width="9" height="34" rx="4.5" fill="${c}"/>
-      <rect class="arm arm-r" x="95" y="62" width="9" height="34" rx="4.5" fill="${c}"/>
-      <rect class="arm-up" x="95" y="34" width="9" height="30" rx="4.5" fill="${c}"/>
-      <rect x="20" y="100" width="120" height="8" rx="2" fill="var(--deskc)"/>
-      <rect x="28" y="108" width="6" height="20" fill="var(--deskc)"/><rect x="126" y="108" width="6" height="20" fill="var(--deskc)"/>
-      ${tools[tool] || extra}
-      <rect class="paper" x="66" y="70" width="30" height="24" fill="#fff" stroke="#c8ccd2"/>
-      <rect class="pen" x="98" y="84" width="3" height="14" rx="1" fill="#222" transform="rotate(25 99 91)"/>
+    const L = Object.hasOwn(ART.looks, engine) ? ART.looks[engine] : ART.looks.other;
+    const w = L.width, ink = "#352b36";
+    const clothes = {
+      glasses: '<path fill="#fff3d0" d="M66 66l14 8 14-8-4-6H70Z"/><path d="M80 74v17" fill="none"/><circle cx="85" cy="80" r="2" fill="#ffcf73"/>',
+      headphones: '<path fill="#69c6bf" d="M80 78Q48 68 61 59L80 65L99 59Q112 68 80 78Z"/><path d="M74 76v8m12-8v8" stroke="white"/>',
+      buns: '<path fill="#ffddb4" d="M66 62h8v14h12V62h8v29H66Z"/><path stroke="#99527c" d="M71 82h18"/>',
+      beanie: '<path d="M60 73h40M60 83h40" stroke="#ffe8be" stroke-width="5"/>',
+      collar: '<path fill="white" d="M65 63l15 28 15-28Z"/><path fill="#e86e51" d="M75 68h10l-3 6 2 8-4 9-4-9 2-8Z"/>'
+    };
+    const tools = {
+      keyboard: `<path fill="#44516c" d="M56 88h48l6 20H50Z"/><path stroke="#a5c8d7" stroke-dasharray="3 3" d="M59 92h41"/>`,
+      laptop: `<rect x="55" y="96" width="50" height="15" rx="3" fill="#768da5"/><path d="M50 111h60" stroke-width="4"/><path d="M60 101h19" stroke="#bfdaea"/>`,
+      papers: `<path fill="white" d="M55 94h45l9 16H49Z"/><path d="M61 103h21m-22 4h28" stroke="#88a1b4"/><path fill="#fff6d7" d="M111 97h23v11h-23z"/><path d="M112 102h21"/>`,
+      palette: `<path fill="#fff" d="M64 93h39l5 17H63Z"/><path stroke="#9a66bd" stroke-width="4" d="M77 102q3 7 12 2" fill="none"/>
+        <path fill="#ffe9c1" d="M32 103C32 92 63 91 67 101Q70 107 61 106Q58 114 42 111Q32 110 32 103Z"/>
+        <g stroke="none"><circle fill="#de5953" cx="40" cy="103" r="4"/><circle fill="#ffa91f" cx="49" cy="100" r="4"/><circle fill="#338690" cx="58" cy="101" r="4"/></g>`
+    };
+    // 袖の始点は肩。曲げた肘を通って手首まで一本の線で描く
+    const arm = (side, elbow, x, y, cls, prop = "") => {
+      const [sx, sy] = cls === "scratching" ? [80+w, 71] : [80+side*(w-3), 74];
+      const d = `M${sx} ${sy}L${elbow}L${x} ${y}`;
+      return `<g class="${cls}" style="transform-origin:${sx}px ${sy}px">
+        <path d="${d}" fill="none" stroke-width="15"/><path d="${d}" fill="none" stroke="${L.shirt}" stroke-width="11"/>
+        ${prop}<circle cx="${x}" cy="${y}" r="6" fill="${L.skin}"/></g>`;
+    };
+    const pen = '<path stroke-width="5" d="M85 105l19-26"/><path stroke="#ffbf46" stroke-width="2.5" d="M88 101l16-22"/>';
+    const paint = tool === "palette";
+    const brush = '<path stroke="#543953" stroke-width="4" d="M88 101l18-25"/><path fill="#9a66bd" d="M89 99q5 5-8 8l4-8Z"/>';
+    return `<svg class="${paint ? "palette" : "desk"}" viewBox="0 0 160 140" aria-hidden="true" stroke="${ink}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round">
+      <ellipse cx="80" cy="131" rx="70" ry="7" fill="#5c372b" opacity=".18" stroke="none"/>
+      <rect x="46" y="56" width="68" height="74" rx="17" fill="#547270"/>
+      <g class="torso" fill="${L.shirt}"><rect x="${80-w}" y="61" width="${2*w}" height="43" rx="14"/>${clothes[L.acc]}</g>
+      <g class="zzz" fill="none" stroke="#42628a" stroke-width="3"><path d="M112 38h10l-10 11h10m3-24h8l-8 9h8m2-21h6l-6 7h6"/></g>
+      <g fill="#ad704b"><path d="M23 112h10v21H23zm104 0h10v21h-10z"/><rect x="12" y="104" width="136" height="15" rx="4"/></g>
+      <path fill="#f6c186" d="M12 110l9-21h118l9 21Z"/>
+      <path stroke="#d28e57" d="M24 105h13m84-11h14"/>
+      ${tool === "laptop" ? tools.keyboard : Object.hasOwn(tools, tool) ? tools[tool] : extra}
+      ${arm(-1,"49 91",paint ? 59 : 69,paint ? 92 : tool === "laptop" ? 90 : 96,"rest left")}
+      ${arm(1,"111 91",91,tool === "laptop" ? 90 : 96,"rest right")}
+      ${arm(1,"111 91",94,93,"scribe",paint ? brush : pen)}
+      <g class="head">${ART.accessory(L.acc)}</g>
+      ${arm(1,"122 55",108,32,"scratching")}
+      <path class="puzzle" fill="none" stroke="#904227" stroke-width="4" d="M133 15q1-8 9-6t-1 11l-1 3m0 6v.2"/>
+      <g class="document"><path fill="#fffdf4" d="M58 69l43-3 3 33-43 3Z"/><path stroke="#6c92a7" d="M67 76l14-1m-14 8 25-2m-24 9 23-2"/></g>
+      ${arm(-1,"48 94",61,85,"hold") + arm(1,"112 94",102,82,"hold")}
+      ${tool === "laptop" ? tools.laptop : ""}
     </svg>`;
   },
-  // Kei さんの机。stack は判断待ちの件数、alarm は needs:human があるとき
   kei(stack, alarm) {
     const n = Math.min(stack, 8);
-    const pile = Array.from({length: n}, (_, i) => `<rect x="${28 + (i % 2) * 2}" y="${95 - i * 5}" width="40" height="5" fill="#fff" stroke="#c8ccd2"/>`).join("");
-    const badge = `<g class="glow"><circle cx="48" cy="${82 - n * 5}" r="9" fill="var(--red)"/><text x="48" y="${87 - n * 5}" text-anchor="middle" font-size="14" font-weight="700" fill="#fff">!</text></g>`;
-    const cup = `<rect x="104" y="90" width="12" height="10" rx="2" fill="#fff" stroke="#c8ccd2"/><path d="M116 93h3v4h-3" stroke="#c8ccd2" fill="none"/>`;
+    const pile = Array.from({length:n}, (_, i) => `<rect x="${16+i%2*2}" y="${104-i*5}" width="29" height="6" rx="1" fill="${i%2 ? '#ffe1a4' : 'white'}"/>`).join("");
+    const badge = alarm ? `<g class="glow"><circle cx="26" cy="${88-n*5}" r="12" fill="#b32e20" stroke="white"/><path stroke="white" stroke-width="3" d="M26 ${81-n*5}v8m0 5v.2"/></g>` : "";
+    const cup = '<path fill="#fff8e5" d="M131 94q17-2 5 10h-6Z"/><rect x="119" y="91" width="16" height="17" rx="4" fill="#8bd4c2"/><path class="steam" fill="none" stroke="#825947" d="M126 86q6-4 0-8t0-7"/>';
     return ART.character("kei", "none", pile + badge + cup);
   },
-  // 凡例用の小さな顔
   face(engine) {
-    const L = ART.looks[engine] || ART.looks.other;
-    return `<svg viewBox="58 14 44 46" width="28" height="28" aria-hidden="true"><circle cx="80" cy="40" r="17" fill="var(--skin)"/><path d="M63 38 Q64 20 80 21 Q97 20 97 38 Q92 28 80 29 Q68 28 63 38Z" fill="${L.hair}"/><g fill="#222"><circle cx="74" cy="42" r="2"/><circle cx="86" cy="42" r="2"/></g>${ART.accessory(L.acc)}<rect x="62" y="56" width="36" height="6" rx="3" fill="${L.shirt}"/></svg>`;
+    const L = Object.hasOwn(ART.looks, engine) ? ART.looks[engine] : ART.looks.other;
+    return `<svg viewBox="40 -3 80 80" width="28" height="28" aria-hidden="true"><rect x="58" y="60" width="44" height="22" rx="10" fill="${L.shirt}"/>${ART.accessory(L.acc)}</svg>`;
   }
 };
 const ROLE_TOOL = {pm: "papers", reviewer: "papers", designer: "palette"};
