@@ -543,8 +543,9 @@ function modelOf(it, repoData, cards) {
   cs.sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
   for (const c of cs) { const s = parseSig(c.body); if (s && s.role !== "reviewer") return {...s, sure: true}; }
   const s = parseSig(it.body);
-  // 閉じた件は残ったラベルで列を決めない（レビュー中のラベルが残っていてもレビュー役の推定にしない）
-  const col = it.state === "closed" ? "done" : columnOf(it);
+  // 閉じたPRに残った ai:in-review では、レビュー役と推定しない。要望・提案の扱いはそのまま
+  const col0 = columnOf(it);
+  const col = it.state === "closed" && col0 === "review" ? "done" : col0;
   if (s && (s.role !== "pm" || ["request", "proposal"].includes(col))) return {...s, sure: true};
   const role = col === "review" ? "reviewer" : col === "request" || col === "proposal" ? "pm" : (rolesOf(it)[0] || "developer");
   const card = cards[role];
