@@ -151,6 +151,7 @@ th:first-child,td:first-child{text-align:left;padding-left:18px;width:30%}
 .tag{font-size:12px;padding:3px 6px}
 .eng{background:var(--tint);color:var(--accent)}
 .guess{outline:1px dashed var(--accent);outline-offset:-1px}
+.late{background:var(--warm);color:var(--hot);font-weight:700}
 .roles{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,410px),1fr));gap:14px;align-items:start}
 .role{padding:18px}
 .engs{margin:6px 0}
@@ -353,8 +354,54 @@ const COLUMNS = [
 ];
 
 // 役割の表示名と、部屋に並べる順番
-const ROLE_NAMES = {pm: "PM", developer: "開発", reviewer: "レビュー", designer: "デザイン", video: "動画"};
+const ROLE_NAMES = {pm: "PM", developer: "開発", reviewer: "レビュー", designer: "デザイン", video: "動画", "review-claude": "Claude のレビュー", "review-codex": "Codex のレビュー", "review-overall": "全体レビュー"};
 const ROLE_ORDER = ["pm", "developer", "designer", "reviewer"];
+
+// ---------- レビューの分担（ai-team #20・#21 と同じ規則） ----------
+// Claude が作ったPR → Codex、Codex が作ったPR → Claude、署名なし → 全体レビュー（Codex）
+// 作者は PR 本文の署名の engine= で判断する。Codex 担当が24時間判定しなければ Claude が代行する
+const REVIEWERS = [
+  {id: "review-claude", engine: "claude", note: "Codex が作ったPRを判定"},
+  {id: "review-codex", engine: "codex", note: "Claude が作ったPRを判定"},
+  {id: "review-overall", engine: "codex", note: "署名なしのPRを判定"}
+];
+const FALLBACK_HOURS = 24;
+const issueNum = c => Number(String(c.issue_url).split("/").pop());
+// 判定コメント: 空行を除いた最初の行が「差し戻し回数: N」だけのもの（全角コロンも可）
+const isJudge = body => /^差し戻し回数\s*[:：]\s*\d+\s*$/.test((stripSig(body).split("\n").map(l => l.trim()).find(Boolean) || ""));
+function reviewOf(it, repoData) {
+  if (!isPR(it) || !has(it, "ai:in-review")) return null;
+  const s = parseSig(it.body);
+  const author = s ? s.engine : "";
+  const who = author === "claude" ? "review-codex" : author === "codex" || author === "openai" ? "review-claude" : "review-overall";
+  // 実データでは PR ごとに取り直した値（loadRepo の reviews）を使う。取れなかったら「不明」とし、
+  // 過去の判定で完了扱いにしたり、代行予定と決めつけたりしない
+  let since, comments, partial = false;
+  if (repoData && repoData.reviews) {
+    const rd = repoData.reviews[it.number] || {since: null, comments: [], partial: true};
+    if (!rd.since) return {who, since: null, judged: false, proxy: false, late: false, unknown: true};
+    since = rd.since; partial = rd.partial;
+    // PR ごとに取れたコメントに、リポジトリ全体で取得済みの同じ PR のコメントも合わせて判定を探す
+    const ids = new Set(rd.comments.map(c => c.id));
+    comments = rd.comments.concat((repoData.comments || []).filter(c => issueNum(c) === it.number && !ids.has(c.id)));
+  } else {
+    // サンプル表示: リポジトリ全体のイベント・コメントから探す
+    const evs = (repoData ? repoData.events : []).filter(e => e.event === "labeled" && e.label && e.label.name === "ai:in-review" && e.issue && e.issue.number === it.number).map(e => e.created_at).sort();
+    if (!evs.length) return {who, since: null, judged: false, proxy: false, late: false, unknown: true};
+    since = evs[evs.length - 1];
+    comments = (repoData ? repoData.comments : []).filter(c => issueNum(c) === it.number);
+  }
+  // その後に判定コメント（最初の行が「差し戻し回数: N」）があれば判定済み
+  const judges = comments.filter(c => c.created_at >= since && isJudge(c.body)).sort((a, b) => a.created_at < b.created_at ? 1 : -1);
+  const judge = judges[0] ? parseSig(judges[0].body) : null;
+  const judged = !!judges[0];
+  const hours = (Date.now() - new Date(since)) / 36e5;
+  const proxy = judged && judge && judge.fallback === "codex";
+  // 判定が見つからず、コメントに続きがあるかもしれないときは「不明」とし、代行予定と決めつけない
+  const unknown = !judged && partial;
+  const late = !judged && !unknown && who !== "review-claude" && hours >= FALLBACK_HOURS;
+  return {who, since, judged, proxy, late, unknown};
+}
 // エンジン（engines.json のキー）の表示名
 const ENGINE_NAMES = {claude: "Claude", codex: "Codex", openai: "Codex", gemini: "Gemini"};
 const roleName = r => ROLE_NAMES[r] || r;
@@ -414,8 +461,8 @@ async function ghOne(path, token) {
   if (!res.ok) throw new Error(apiErr(res.status));
   return res.json();
 }
-async function gh(path, token) {
-  const out = [];
+// out を渡すと、途中のページで失敗しても取れたページまでは out に残る
+async function gh(path, token, out = []) {
   for (let page = 1; page <= 3; page++) {
     const sep = path.includes("?") ? "&" : "?";
     const data = await ghOne(`${path}${sep}per_page=100&page=${page}`, token);
@@ -433,7 +480,27 @@ async function loadRepo(repo, token) {
     gh(`repos/${repo}/issues/events`, token),
     gh(`repos/${repo}/issues/comments?sort=created&direction=desc&since=${since}`, token)
   ]);
-  return {repo, open, closed: recent.filter(i => i.closed_at && i.closed_at >= since), events: events.filter(e => e.created_at >= since), comments};
+  // レビュー中の PR は、履歴用の取得範囲（直近7日・300件）に頼らず、PR ごとに
+  // 「最後に ai:in-review が付いた時刻」と「その後のコメント」を取り直す
+  const reviews = {};
+  await Promise.all(open.filter(it => isPR(it) && has(it, "ai:in-review")).map(async it => {
+    // since: 依頼時刻（取れなければ null）、comments: その後のコメント（取れた分だけ）、
+    // partial: コメントが上限（300件）に達したか途中で取得に失敗し、取れていない分があるかもしれない
+    const rd = {since: null, comments: [], partial: false};
+    reviews[it.number] = rd;
+    try {
+      const evs = await gh(`repos/${repo}/issues/${it.number}/events`, token);
+      const ls = evs.filter(e => e.event === "labeled" && e.label && e.label.name === "ai:in-review").map(e => e.created_at).sort();
+      // イベントは古い順。上限に達したら最新の付け直しが取れていない可能性があるので、時刻は不明とする
+      if (!ls.length || evs.length >= 300) return;
+      rd.since = ls[ls.length - 1];
+    } catch { return; }
+    try {
+      await gh(`repos/${repo}/issues/${it.number}/comments?since=${rd.since}`, token, rd.comments);
+      rd.partial = rd.comments.length >= 300;
+    } catch { rd.partial = true; }
+  }));
+  return {repo, open, closed: recent.filter(i => i.closed_at && i.closed_at >= since), events: events.filter(e => e.created_at >= since), comments, reviews};
 }
 
 // ai-team の役割カード（team/roles/*.md）の frontmatter を読む
@@ -507,7 +574,7 @@ function guessWho(kind, x) {
   }
   if (kind === "comment") {
     const s = parseSig(x);
-    if (s) return `${roleName(s.role)}・${modelLabel(s)}${s.via ? `（${roleName(s.via)}が転記）` : ""}`;
+    if (s) return `${roleName(s.role)}・${modelLabel(s)}${s.fallback ? `（${engineName(s.fallback)}の代行）` : ""}${s.via ? `（${roleName(s.via)}が転記）` : ""}`;
     if (/差し戻し回数/.test(x)) return "レビュー?";
     if (/Generated by \[Claude Code\]|🤖 Generated with/.test(x)) return "AI?";
     return "Kei?";
@@ -668,7 +735,7 @@ function roomSeats(all, waits, cards) {
   const labelRoles = all.flatMap(x => rolesOf(x.it));
   const roles = [...new Set([...ROLE_ORDER.filter(r => cards[r] || ["pm", "developer", "reviewer"].includes(r)), ...Object.keys(cards), ...labelRoles])];
   roles.sort((a, b) => (ROLE_ORDER.indexOf(a) + 1 || 99) - (ROLE_ORDER.indexOf(b) + 1 || 99) || a.localeCompare(b));
-  const seats = roles.map(role => {
+  const seats = roles.filter(r => r !== "reviewer").map(role => {
     let st;
     if (role === "pm") { const i = firstOf(all, x => has(x.it, "request") || has(x.it, "proposal:accepted")); st = i ? {state: "writing", item: i, say: "整理中"} : {state: "sleep"}; }
     else if (role === "reviewer") { const i = firstOf(all, x => has(x.it, "ai:in-review")); st = i ? {state: "reading", item: i, say: "確認中"} : {state: "sleep"}; }
@@ -679,6 +746,13 @@ function roomSeats(all, waits, cards) {
     if (st.item) { const m = st.item.model; if (m && m.sure && m.role === role) { engine = m.engine; model = m.model || ""; sure = true; } }
     return {role, tool: ROLE_TOOL[role] || "laptop", engine, model, sure, card, ...st};
   });
+  // レビュー担当の3席。残りの件数と、いちばん古い件を出す
+  for (const r of REVIEWERS) {
+    const left = all.filter(x => x.review && x.review.who === r.id && !x.review.judged).sort((a, b) => (a.review.since || "\uffff") < (b.review.since || "\uffff") ? -1 : 1);
+    const item = left[0];
+    seats.push({role: r.id, tool: "papers", engine: r.engine, model: "", sure: true, card: null,
+      ...(item ? {state: "reading", item, say: `残り${left.length}件${left.some(x => x.review.late) ? `（代行予定${left.filter(x => x.review.late).length}）` : ""}`} : {state: "sleep"})});
+  }
   const hot = waits.filter(x => !x.w.soft);
   seats.push({kei: true, stack: hot.length, alarm: hot.some(x => has(x.it, "needs:human")), item: hot[0]});
   return seats;
@@ -707,6 +781,11 @@ function modelTag(m) {
   if (!m || !m.engine) return "";
   return `<span class="tag eng${m.sure ? "" : " guess"}" title="${m.sure ? "署名より" : "役割カードから推定"}">${esc(m.sure ? modelLabel(m) : engineName(m.engine))}${m.sure ? "" : "?"}</span>`;
 }
+function reviewTag(rv, withWho) {
+  const who = withWho ? `<span class="tag">担当 ${esc(roleName(rv.who))}</span>` : "";
+  const st = rv.proxy ? `<span class="tag ok">Claude が代行</span>` : rv.judged ? `<span class="tag ok">判定済み</span>` : rv.late ? `<span class="tag late">Claude が代行予定</span>` : rv.unknown ? `<span class="tag guess" title="記録が多すぎるか取得できず、判定の有無を確かめられません">判定の有無を確認できず</span>` : "";
+  return who + st;
+}
 function itemTags(x) {
   const {it, repo} = x;
   const t = [`<span class="tag pr">${esc(short(repo))} ${isPR(it) ? "PR" : "Issue"} #${esc(it.number)}</span>`];
@@ -715,6 +794,7 @@ function itemTags(x) {
     if (n === "proposal:accepted" || n === "request:agreed") t.push(`<span class="tag ok">${n === "request:agreed" ? "合意済み" : "採用済み"}</span>`);
   }
   t.push(modelTag(x.model));
+  if (x.review) t.push(reviewTag(x.review, true));
   return `<div class="tags">${t.join("")}</div>`;
 }
 
@@ -745,7 +825,7 @@ function render() {
   const view = currentView(ids);
   const data = view === "summary" ? allData : allData.filter(r => ids.get(r.repo) === view);
   const byRepo = new Map(allData.map(r => [r.repo, r]));
-  const wrap = (it, repo) => ({it, repo, model: modelOf(it, byRepo.get(repo), cards)});
+  const wrap = (it, repo) => ({it, repo, model: modelOf(it, byRepo.get(repo), cards), review: reviewOf(it, byRepo.get(repo))});
   const all = data.flatMap(r => r.open.map(it => wrap(it, r.repo)));
   const done = data.flatMap(r => r.closed.map(it => wrap(it, r.repo)));
 
@@ -796,14 +876,21 @@ function render() {
   }
   const colName = id => COLUMNS.find(c => c.id === id).name;
   const engLine = card => card ? `<div class="engs">担当 <b>${esc(engineName(card.engine))}</b>${card.fallback && card.fallback !== card.engine ? ` ・ 代わり ${esc(engineName(card.fallback))}` : ""}${card.cross_review_engine ? ` ・ 相互レビュー ${esc(engineName(card.cross_review_engine))}` : ""}</div>` : `<div class="engs sub">役割カードなし</div>`;
-  const coreCards = Object.values(cards).filter(c => !c.label);
+  const coreCards = Object.values(cards).filter(c => !c.label && c.role !== "reviewer");
+  const reviewCards = REVIEWERS.map(r => {
+    const xs = all.filter(x => x.review && x.review.who === r.id).sort((a, b) => (a.review.since || "\uffff") < (b.review.since || "\uffff") ? -1 : 1);
+    const left = xs.filter(x => !x.review.judged).length;
+    return `<div class="role"><h3>${esc(roleName(r.id))} <span class="meta">残り ${left} ・ ${esc(r.note)}</span></h3><div class="engs">担当 <b>${esc(engineName(r.engine))}</b>${r.engine === "codex" ? ` ・ ${FALLBACK_HOURS}時間判定が無ければ Claude が代行` : ""}</div><ul>${
+      xs.map(x => `<li><a href="${esc(x.it.html_url)}" target="_blank" rel="noopener"><span class="st">${esc(x.review.since ? `${ago(x.review.since)}から` : "依頼時刻不明")}</span>${esc(x.it.title)} <span class="meta">${esc(short(x.repo))} #${esc(x.it.number)}</span> ${reviewTag(x.review, false)}</a></li>`).join("") || `<li class="sub">レビュー待ちはありません</li>`
+    }</ul></div>`;
+  }).join("");
   $("roles").innerHTML = [...byRole.entries()].sort((a, b) => (ROLE_ORDER.indexOf(a[0]) + 1 || 99) - (ROLE_ORDER.indexOf(b[0]) + 1 || 99) || a[0].localeCompare(b[0])).map(([role, xs]) => {
     xs.sort((a, b) => busy(b) - busy(a));
     const n = xs.filter(busy).length;
     return `<div class="role"><h3>${esc(roleName(role))} <span class="meta">作業中 ${n} ・ 担当 ${xs.length}</span></h3>${role === "(未割り当て)" ? "" : engLine(cards[role])}<ul>${
       xs.map(x => `<li><a href="${esc(x.it.html_url)}" target="_blank" rel="noopener"><span class="st">${esc(colName(columnOf(x.it)))}</span>${esc(x.it.title)} <span class="meta">${esc(short(x.repo))} #${esc(x.it.number)}</span> ${modelTag(x.model)}</a></li>`).join("") || `<li class="sub">担当中の件はありません</li>`
     }</ul></div>`;
-  }).join("") + coreCards.map(c => `<div class="role"><h3>${esc(roleName(c.role))} <span class="meta">チーム全体を担当</span></h3>${engLine(c)}</div>`).join("");
+  }).join("") + reviewCards + coreCards.map(c => `<div class="role"><h3>${esc(roleName(c.role))} <span class="meta">チーム全体を担当</span></h3>${engLine(c)}</div>`).join("");
 
   // 履歴
   const histAll = data.flatMap(buildHistory).sort((a, b) => new Date(b.at) - new Date(a.at));
@@ -843,13 +930,15 @@ function demoData() {
       I(12, "役割を定期タスクとして登録する手順を書く", ["ai:awaiting-human", "role:developer"], 3, true, "手順を追加" + sig("developer", "claude")),
       I(10, "週次要約の出し先を決める", ["proposal"], 20),
       I(9, "ルールに署名の節を足す", ["ai:in-review", "role:developer"], 1, true, "署名の節を追加" + sig("developer", "claude")),
-      I(13, "動画担当の役割カードを追加したい", ["request"], 6)
+      I(13, "動画担当の役割カードを追加したい", ["request"], 6),
+      I(14, "週次要約のひな形を足す", ["ai:in-review", "role:developer"], 30, true, "ひな形を追加" + sig("developer", "claude"))
     ],
     closed: [{...I(8, "画面の配色を見直す", ["request", "request:agreed"], 2), closed_at: t(2)}],
     events: [
       {event: "labeled", label: {name: "ai:in-review"}, created_at: t(1), issue: {number: 9, title: "ルールに署名の節を足す", html_url: "#", pull_request: {}}},
       {event: "labeled", label: {name: "ai:awaiting-human"}, created_at: t(3), issue: {number: 12, title: "役割を定期タスクとして登録する手順を書く", html_url: "#", pull_request: {}}},
-      {event: "labeled", label: {name: "request:agreed"}, created_at: t(2), issue: {number: 8, title: "画面の配色を見直す", html_url: "#"}}
+      {event: "labeled", label: {name: "request:agreed"}, created_at: t(2), issue: {number: 8, title: "画面の配色を見直す", html_url: "#"}},
+      {event: "labeled", label: {name: "ai:in-review"}, created_at: t(30), issue: {number: 14, title: "週次要約のひな形を足す", html_url: "#", pull_request: {}}}
     ],
     comments: [
       C(12, 3.1, "差し戻し回数: 1\n判定: 合格。受け入れ条件をすべて満たしています。" + sig("reviewer", "claude")),
@@ -864,22 +953,28 @@ function demoData() {
       I(24, "効果音を入れる", ["ai:changes-requested", "role:developer"], 4, true, "効果音を追加" + sig("developer", "claude")),
       I(27, "キャラクターの絵を描き直す", ["ai:in-progress", "role:designer"], 1),
       I(26, "ストア掲載文を書く", ["ai:ready", "role:marketing"], 9),
-      I(28, "紹介動画の絵コンテを作る", ["ai:in-progress", "role:video"], 3)
+      I(28, "紹介動画の絵コンテを作る", ["ai:in-progress", "role:video"], 3),
+      I(29, "キャラクターの絵を差し替える", ["ai:in-review", "role:designer"], 2, true, "絵を差し替え" + sig("designer", "codex")),
+      I(30, "ハイスコアを保存する", ["ai:in-review", "role:developer"], 1, true, "保存処理を追加" + sig("developer", "claude"))
     ],
     closed: [{...I(19, "Android ビルドの設定", ["ai:awaiting-human"], 40, true), closed_at: t(40)}],
     events: [
       {event: "merged", created_at: t(40), issue: {number: 19, title: "Android ビルドの設定", html_url: "#", pull_request: {}}},
       {event: "labeled", label: {name: "needs:human"}, created_at: t(30), issue: {number: 21, title: "盤面の当たり判定がずれる", html_url: "#"}},
       {event: "labeled", label: {name: "ai:in-progress"}, created_at: t(2), issue: {number: 22, title: "タイトル画面を作る", html_url: "#"}},
-      {event: "labeled", label: {name: "ai:changes-requested"}, created_at: t(4), issue: {number: 24, title: "効果音を入れる", html_url: "#", pull_request: {}}}
+      {event: "labeled", label: {name: "ai:changes-requested"}, created_at: t(4), issue: {number: 24, title: "効果音を入れる", html_url: "#", pull_request: {}}},
+      {event: "labeled", label: {name: "ai:in-review"}, created_at: t(2), issue: {number: 29, title: "キャラクターの絵を差し替える", html_url: "#", pull_request: {}}},
+      {event: "labeled", label: {name: "ai:in-review"}, created_at: t(26), issue: {number: 30, title: "ハイスコアを保存する", html_url: "#", pull_request: {}}}
     ],
     comments: [
       C(27, 0.5, "配色案を3つ作りました。" + sig("designer", "codex")),
       C(22, 1.5, "作業を始めます。\n<!-- ai-team: role=developer engine=claude model=claude-opus-5-5 -->"),
-      C(28, 2.5, "絵コンテの1枚目を作りました。" + sig("video", "gemini"))
+      C(28, 2.5, "絵コンテの1枚目を作りました。" + sig("video", "gemini")),
+      C(30, 1.2, "差し戻し回数: 0\n判定: 合格（Codex が24時間判定しなかったため代行）。\n<!-- ai-team: role=reviewer engine=claude fallback=codex -->")
     ]
   };
-  const d = {repo: "Kei-bg/ai-team-dashboard", open: [I(3, "画面全体のデザインを見直す", ["role:designer"], 1)], closed: [], events: [], comments: []};
+  const d = {repo: "Kei-bg/ai-team-dashboard", open: [I(3, "画面全体のデザインを見直す", ["role:designer"], 1), I(7, "README の手順を直す", ["ai:in-review"], 5, true, "手で直した")], closed: [],
+    events: [{event: "labeled", label: {name: "ai:in-review"}, created_at: t(5), issue: {number: 7, title: "README の手順を直す", html_url: "#", pull_request: {}}}], comments: []};
   return [a, h, d];
 }
 function demoCards() {
